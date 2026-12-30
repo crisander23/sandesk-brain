@@ -95,11 +95,15 @@ Now it knows why the strange check is there, and which pages to test after the c
 Open `brain/graph.html` and switch at the top left. It remembers your choice.
 
 - **Neurons:** every note and file is a dot, and lines show the connections.
-- **Office:** every folder of notes is a room, every note is a desk, and every code file is a cabinet. More papers or a taller cabinet means more connections. A red **!** means the note is older than its code.
+- **Office:** every folder of notes is a room, every note is a desk with an agent, and every code file is a cabinet. More papers or a taller cabinet means more connections. A red **!** means the note is older than its code.
 
 ![The office view of a small coffee shop project. Rooms for Start, Rules, Features, Decisions and Lessons have a desk for each note, and two file rooms have cabinets.](docs/office.png)
 
 Click a desk to read its note and see what it connects to.
+
+**The helper brings what you search for.** Type a word and press Enter. The helper in the yellow shirt walks to the right room, taps the agent at the desk, and gives you the note. For code, he takes the file out of the cabinet. He stays still if your computer is set to show less motion.
+
+![The helper in a yellow shirt taps an agent at a desk in the Lessons room.](docs/helper.png)
 
 ## With and without the brain
 
