@@ -2,12 +2,12 @@
 import fs from 'node:fs'; import path from 'node:path'; import { execFileSync } from 'node:child_process';
 import { LANGS, connect, goMods } from './langs.mjs'; import { TOOL, SLOW, load, save, sha } from './cache.mjs';
 
-const CODE = /\.(m?[jt]sx?|c[jt]s|py|vue|svelte|java|cs|go|php)$/i, SKIP = new Set(['node_modules', 'dist', 'build', 'out', 'coverage', 'vendor', 'target', 'obj', 'venv', '__pycache__', 'site-packages']);
+export const CODE = /\.(m?[jt]sx?|c[jt]s|py|vue|svelte|java|cs|go|php)$/i, SKIP = new Set(['node_modules', 'dist', 'build', 'out', 'coverage', 'vendor', 'target', 'obj', 'venv', '__pycache__', 'site-packages']);
 const EXT = ['', '.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.mts', '.cts', '.vue', '.svelte', '/index.ts', '/index.tsx', '/index.js', '/index.jsx', '/index.mjs'];
 const MAX = 600_000; // bigger files are nearly always generated
 export const slash = p => p.replaceAll('\\', '/');
 
-function list(root) {
+export function list(root) {
   const keep = f => CODE.test(f) && !/\.min\.|\.d\.[cm]?ts$|\.(designer|g|g\.i)\.cs$|\.pb\.go$/i.test(f) && !f.split('/').some(d => SKIP.has(d) || (d.startsWith('.') && d != '.'));
   try { return execFileSync('git', ['-C', root, 'ls-files', '-z', '-co', '--exclude-standard', '--', '.'], { encoding: 'utf8', maxBuffer: 1 << 28, stdio: ['ignore', 'pipe', 'ignore'] }).split('\0').filter(f => f && keep(f)); } catch { /* not a git folder */ }
   const out = [], walk = d => { for (const e of fs.readdirSync(path.join(root, d), { withFileTypes: true })) { const f = d ? `${d}/${e.name}` : e.name; if (e.isDirectory()) { if (!SKIP.has(e.name) && !e.name.startsWith('.')) walk(f); } else if (e.isFile() && keep(f)) out.push(f); } };

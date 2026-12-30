@@ -1,10 +1,27 @@
 {
-  "description": "Says that the project has a brain, when it has one. It prints numbers only and changes nothing.",
+  "description": "Says that the project has a brain, when it has one, and reminds the agent once when its changes made notes old. It prints numbers only and changes nothing in the project.",
   "hooks": {
     "SessionStart": [
       {
         "matcher": "startup|clear|compact",
-        "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/brain.mjs\" hello", "timeout": 10 }]
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/brain.mjs\" hello",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/brain.mjs\" remember",
+            "timeout": 30
+          }
+        ]
       }
     ]
   }

@@ -104,11 +104,44 @@ Now it knows why the strange check is there, and which pages to test after the c
 
 **A plain search can be just as short.** But it only shows lines with the same word. The brain also names the functions that use it, says which ones are sure, shows what is farther away, and lists the notes to read.
 
-These numbers count text, with 40 random functions in each project. They are not a test of how well an agent works, and your project will differ. The brain's own instructions cost about 1,300 tokens in a session that uses them in Claude Code, or about 300 in `AGENTS.md`. Try it on your own code, from a copy of this repository:
+These numbers count text, with 40 random functions in each project. They are not a test of how well an agent works, and your project will differ. The brain's own instructions cost about 1,500 tokens in a session that uses them in Claude Code, or about 400 in `AGENTS.md`. Try it on your own code, from a copy of this repository:
 
 ```
 node tests/compare.mjs path/to/your/code
 ```
+
+## It learns while you work
+
+1. **Before a change,** your agent sees lessons from before, so it does not make the same mistake again.
+2. **After a change,** `changes` checks everything it edited:
+
+```text
+> changes
+
+2 code files changed since the last commit.
+
+Lessons from before (1):
+- Two saves: Saving in two steps lost data when the disk was full, so save in one step.
+
+Changed (2):
+- src/db.js: save:1, extra (new):12
+
+Removed (1):
+- src/db.js: load. The name is still in src/api.js:1
+
+Used by, not changed, sure (1):
+- src/api.js: go:2
+
+Tests to run (1):
+- tests/api.test.js
+
+Notes that may be wrong now (1):
+- Disk (note, Features)
+```
+
+3. **At the end,** if the work made notes old, the brain reminds your agent once to correct them, and to save new rules, decisions or lessons.
+
+The reminder at the end is automatic in Claude Code. Other agents get the same steps as an instruction in `AGENTS.md`. To turn the reminder off, add `"remind": false` to `brain/brain.json`.
 
 ## What you can say to your agent
 
@@ -116,6 +149,8 @@ node tests/compare.mjs path/to/your/code
 - "What may break if I change this file?"
 - "Which functions use this one?"
 - "Remember that we only use one bank, and why."
+- "Check my change with the brain."
+- "Save this as a lesson, so we don't try it again."
 - "Check the brain and fix old notes."
 - "Build the graph." Then open `brain/graph.html` in your browser and click around.
 
@@ -146,6 +181,7 @@ Your agent runs these for you. You can also run them yourself.
 | `show <name>` | One note or file, and everything it connects to |
 | `impact <file>` | What may break when this file changes, and which notes to read |
 | `impact <function>` | Which functions use this one. If two files have it, write `impact file#function` |
+| `changes` | What your edits since the last commit touch: users, removed names, tests and notes. `changes main` compares with a branch |
 | `code <function>` | Only the lines of that function, not the whole file |
 | `path <a> <b>` | How two things are connected |
 | `check` | Broken links, lonely notes, and notes that are older than their code |
@@ -190,7 +226,7 @@ The brain in your project stays the main copy. This tool never asks for your Not
 brain/
   brain.json      the name, the code folders, and what to ignore
   Start Here.md   the first note
-  Rules/ Features/ Decisions/
+  Rules/ Features/ Decisions/ Lessons/
   state.json      remembers the code as it was when each note was written
   graph.html      made by "build", not saved in Git
   apps.json       links to your copies in note apps, only if you use them, not saved in Git
@@ -220,7 +256,7 @@ brain/
 - To be fast, it keeps the code map of bigger projects in the cache folder of your own user, never in the project. That has names, links and `WHY:` comments, not your full code. Maps that are not used for 30 days are removed. Set `SANDESK_BRAIN_CACHE=off` to turn it off.
 - Notes go to an app such as Notion only when you ask for it.
 - Do not write passwords or keys in the notes. They are saved with your project.
-- In Claude Code, the plugin prints one line at the start of a session if the project has a brain. That line has only numbers, never text from the project.
+- In Claude Code, the plugin prints one line at the start of a session if the project has a brain. At the end, it may remind your agent once about old notes. Both have only numbers, never text from the project.
 
 </details>
 
