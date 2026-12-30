@@ -21,6 +21,14 @@ test('plain scripts that share names', () => {
   const d = make({ 'brain/brain.json': CONF, 'core.js': 'const score = 0;\nfunction walk() {}', 'game.js': 'function play() { walk(); }', 'other.js': "function rest(walk) { return walk; }\nconst o = { score: 1 }; o.score; 'walk';" });
   assert.deepEqual(json(d, 'impact', 'core.js').direct, ['game.js']);
 });
+test('connections say if they are sure or a guess', () => {
+  const d = make({ 'brain/brain.json': CONF, 'core.js': 'function walk() {}', 'game.js': 'function play() { walk(); }', 'page.js': "import './game.js'", 'top.js': "import './page.js'", 'lib.js': 'export const lib = 1', 'use.js': "import { lib } from './lib.js'", 'brain/A.md': '`use.js`', 'brain/B.md': '`use.js`', 'brain/C.md': '`use.js`' });
+  assert.match(run(d, 'impact', 'core.js').out, /- game\.js \(guess\) \[walk\]/); assert.match(run(d, 'impact', 'core.js').out, /page\.js \(guess\), top\.js \(guess\)/); assert.deepEqual(json(d, 'impact', 'core.js').guesses, ['game.js', 'page.js', 'top.js']);
+  assert.match(run(d, 'impact', 'game.js').out, /- page\.js \(sure\)[^]*top\.js \(sure\)/); assert.deepEqual(json(d, 'impact', 'game.js').guesses, []); assert.match(run(d, 'show', 'use.js').out, /- lib\.js \(sure\) \[lib\]/); assert.equal(json(d, 'show', 'core.js').usedBy[0].link, 'guess');
+  for (const a of [['impact', 'use.js'], ['show', 'use.js'], ['find', 'use']]) assert.doesNotMatch(run(d, ...a).out, /\(\d\)/, 'a note has no label');
+  assert.equal(run(d, 'path', 'core.js', 'page.js').out.trim(), 'core.js\n  -> game.js (guess)\n  -> page.js (sure)'); assert.equal(run(d, 'path', 'A', 'lib.js').out.trim(), 'A (note, Start)\n  -> use.js\n  -> lib.js (sure)');
+  run(d, 'build'); const g = JSON.parse(fs.readFileSync(path.join(d, 'brain/graph.html'), 'utf8').match(/const D = (.*), \$ = /)[1]); assert.deepEqual(g.links.filter(l => l[2]).map(l => [g.nodes[l[0]].n, g.nodes[l[1]].n].sort()), [['core.js', 'game.js']]);
+});
 test('notes: links, broken links, lonely notes and same names', () => {
   const d = make({ 'brain/brain.json': CONF, 'src/pay.js': 'export const pay = 1', 'brain/A.md': '# A\nSee [[b|the other]] and [[B#part]] and `src/pay.js:12`. `[[not a link]]`\n```\n[[nor this]]\n```', 'brain/x/B.md': '# B\n[[Nowhere]] and `src/gone.js`', 'brain/x/Alone.md': 'nothing', 'brain/y/alone.md': 'nothing [[A]]' });
   const p = json(d, 'check'); assert.deepEqual(p.lost, [['B', 'Nowhere']]); assert.deepEqual(p.gone, [['B', 'src/gone.js']]); assert.equal(p.twice.length, 1); assert.deepEqual(p.lonely, ['Alone']); assert.equal(run(d, 'check').code, 2);

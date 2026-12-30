@@ -24,7 +24,7 @@ function aliases(root) { // paths such as "@/*" from tsconfig.json or jsconfig.j
 
 export function scan(root, ignore = []) {
   const files = list(root).filter(f => !ignore.some(i => f == i || f.startsWith(i.replace(/\/?$/, '/')))).sort(), code = new Map(), has = new Set(files), alias = aliases(root), plain = [];
-  for (const f of files) { let t; try { const p = path.join(root, f), s = fs.lstatSync(p); if (!s.isFile() || s.size > MAX) continue; t = fs.readFileSync(p, 'utf8').replaceAll('\r', ''); } catch { continue; } code.set(f, { file: f, about: about(t, f.endsWith('.py')), names: [], uses: new Map(), text: t, lines: t.split('\n').length }); }
+  for (const f of files) { let t; try { const p = path.join(root, f), s = fs.lstatSync(p); if (!s.isFile() || s.size > MAX) continue; t = fs.readFileSync(p, 'utf8').replaceAll('\r', ''); } catch { continue; } code.set(f, { file: f, about: about(t, f.endsWith('.py')), names: [], uses: new Map(), guess: false, text: t, lines: t.split('\n').length }); }
   const link = (a, b, why) => { if (b && b != a && code.has(b)) { const u = code.get(a).uses; u.set(b, [...new Set([...(u.get(b) ?? []), ...why])]); } };
   const js = (from, spec) => { const go = p => { p = path.posix.normalize(p); const no = p.replace(/\.[cm]?js(x?)$/, ''); return EXT.map(e => p + e).find(x => has.has(x)) ?? (no != p ? EXT.map(e => no + e).find(x => has.has(x)) : undefined); }; if (spec.startsWith('.')) return go(path.posix.join(path.posix.dirname(from), spec)); for (const [k, v] of alias) if (spec.startsWith(k)) { const r = go(v + spec.slice(k.length)); if (r) return r; } };
   const py = (from, dots, mod) => { const parts = mod ? mod.split('.') : [], at = p => [p + '.py', p + '/__init__.py'].find(x => has.has(x)); if (dots) { let d = path.posix.dirname(from); for (let i = 1; i < dots; i++) d = path.posix.dirname(d); return at(path.posix.join(d, ...parts)); } let d = path.posix.dirname(from); for (;;) { const r = at(path.posix.join(d, ...parts)); if (r) return r; if (d == '.') return; d = path.posix.dirname(d); } };
@@ -44,6 +44,7 @@ export function scan(root, ignore = []) {
   const owner = new Map(); for (const [c] of plain) for (const n of c.names) if (n.length > 2) owner.set(n, owner.has(n) && owner.get(n) != c.file ? null : c.file);
   // A name that the file also makes for itself (a parameter, or a variable inside a function) is not the shared one.
   for (const [c, raw] of plain) {
+    c.guess = true; // shared names prove nothing, and this file has no imports
     const t = raw.replace(/'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"/g, "''"), own = new Set(), words = x => { for (const w of x.match(/[A-Za-z_$][\w$]*/g) ?? []) own.add(w); };
     for (const m of t.matchAll(/(?:\b(?:const|let|var)\s+|,\s*)([A-Za-z_$][\w$]*)\s*=(?![=>])/g)) own.add(m[1]);
     for (const m of t.matchAll(/\b(?:const|let|var)\s+([[{][^=;]*[\]}])\s*(?:=|of\b|in\b)|\b(?:const|let|var)\s+([\w$]+)\s+(?:of|in)\b|\bfunction\b[^(]*\(([^()]*)\)|\(([^()]*)\)\s*=>|([A-Za-z_$][\w$]*)\s*=>/g)) words(m[1] ?? m[2] ?? m[3] ?? m[4] ?? m[5]);

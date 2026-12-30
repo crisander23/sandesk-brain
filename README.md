@@ -54,7 +54,7 @@ When a note names a file in backticks, such as `src/pay.js`, the two are connect
 
 - The code map reads JavaScript, TypeScript, Vue, Svelte and Python. Other languages can still have notes.
 - It reads imports with simple patterns, not a full compiler. It can miss a connection that is only made while the program runs.
-- For old scripts without imports, it compares shared names. That is a good guess, not a proof.
+- Each connection between code files has a label. `(sure)` means one file imports the other. `(guess)` means they are old scripts without imports that only share a name, so look at the file first. In the graph, guesses are dashed lines.
 - The first run on a big project can take some seconds, because it reads every code file.
 - The graph shows the 400 most connected code files. The commands use all of them.
 - At the start of a session, the plugin prints one line if the project has a brain. That line has only numbers, never text from the project.
