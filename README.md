@@ -4,7 +4,7 @@
 
 Sandesk Brain remembers your rules, features and decisions, and knows which files and functions use each other. Your agent looks things up before it changes your code, and it can warn you about what may break.
 
-![The graph of a small coffee shop project. The Payments note is open, and lines go to the notes and the code file it connects to.](docs/graph.png)
+![The Neurons view of a small coffee shop project, with a switch to the Office view. The Payments note is open, and lines go to the notes and the code file it connects to.](docs/graph.png)
 
 - **Free and open source**, with no account
 - **Private:** your notes and code are read on your own computer, and nothing is uploaded by this tool
