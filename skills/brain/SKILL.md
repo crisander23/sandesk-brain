@@ -23,7 +23,7 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/brain.mjs" <command>
 | `path <a> <b>` | See how two things are connected |
 | `check` | List broken links, and notes older than their code (exit code 2) |
 | `ok <note>` | Mark a note as still right after its code changed |
-| `build` | Save the state and make `brain/graph.html` |
+| `build` | Save the state and make `brain/graph.html`. The user can switch between Neurons and Office there; `graph.html#office` opens the office |
 | `init` | Make a brain in a project that has none |
 | `agents` | Only when asked: let other AI agents use this brain, through `AGENTS.md` (`agents gemini`: `GEMINI.md`) |
 | `connect <app>` | Only when asked: copy the notes to a note app |

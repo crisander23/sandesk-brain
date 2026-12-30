@@ -90,6 +90,17 @@ Uses it directly, sure (2):
 
 Now it knows why the strange check is there, and which pages to test after the change.
 
+## Two ways to look at your brain
+
+Open `brain/graph.html` and switch at the top left. It remembers your choice.
+
+- **Neurons:** every note and file is a dot, and lines show the connections.
+- **Office:** every folder of notes is a room, every note is a desk, and every code file is a cabinet. More papers or a taller cabinet means more connections. A red **!** means the note is older than its code.
+
+![The office view of a small coffee shop project. Rooms for Start, Rules, Features, Decisions and Lessons have a desk for each note, and two file rooms have cabinets.](docs/office.png)
+
+Click a desk to read its note and see what it connects to.
+
 ## With and without the brain
 
 ![Bars that compare tokens to read. Read one function: 2,900 without the brain, 100 with it. Find out who uses a function: 26,400 with search and opening the files, 150 with search only, 125 with the brain.](docs/compare.svg)
@@ -152,7 +163,7 @@ The reminder at the end is automatic in Claude Code. Other agents get the same s
 - "Check my change with the brain."
 - "Save this as a lesson, so we don't try it again."
 - "Check the brain and fix old notes."
-- "Build the graph." Then open `brain/graph.html` in your browser and click around.
+- "Build the graph." Then open `brain/graph.html` in your browser and choose **Neurons** or **Office**.
 
 ## How it works
 
@@ -186,7 +197,7 @@ Your agent runs these for you. You can also run them yourself.
 | `path <a> <b>` | How two things are connected |
 | `check` | Broken links, lonely notes, and notes that are older than their code |
 | `ok <note>` | The note is still right after its code changed |
-| `build` | Save the state and make `brain/graph.html`, a graph you can click |
+| `build` | Save the state and make `brain/graph.html`, with the Neurons and Office views |
 | `init` | Make a brain in a new project |
 | `agents` | Let any AI agent use this brain |
 | `connect <app>` | Which notes to copy to a note app, such as Notion |
@@ -245,7 +256,7 @@ brain/
 - For functions, "guess" also means that something has a method with that name, but the tool cannot tell what the thing is. Functions inside another function count as part of the outer one.
 - It reads imports with simple patterns, not a full compiler. It can miss a connection that is only made while the program runs.
 - The first run on a big project can take some seconds, because it reads every code file. After that it remembers the files that did not change. Add `--fresh` to read everything again.
-- The graph shows the 400 most connected code files. The commands use all of them.
+- Both views show the 400 most connected code files. The commands use all of them.
 
 </details>
 
