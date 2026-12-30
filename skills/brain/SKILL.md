@@ -7,6 +7,8 @@ description: Project memory and code map in the "brain" folder. Use before large
 
 A brain is a `brain` folder inside a project. It holds linked notes (Markdown with `[[links]]`, so Obsidian can open it) for what the code cannot say: rules, features, decisions and why. The code map is read fresh from the real files each time, so it is never old.
 
+The code map reads JavaScript, TypeScript, Vue, Svelte, Python, PHP, Java, C# and Go.
+
 Run every command from the project folder:
 
 ```bash
@@ -26,7 +28,7 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/brain.mjs" <command>
 | `init` | Make a brain in a project that has none |
 | `agents` | Let other AI agents (Codex, Cursor and more) use this brain. It adds `brain/tool` and a part in `AGENTS.md`; `agents gemini` uses `GEMINI.md`. Only when the user asks |
 
-Connections between code files have a label. `(sure)` means there is an import. `(guess)` means the files only share a name: open the file and check before you rely on it. A file farther away is `(sure)` only when imports lead all the way to it. For functions, a guess can also be a method with the same name on a thing that the tool does not know. An empty answer is not proof that nothing uses it.
+Connections between code files have a label. `(sure)` means there is an import, or a name that the rules of the language connect to that file, such as a class in the same package. `(guess)` means the files only share a name: open the file and check before you rely on it. A file farther away is `(sure)` only when imports lead all the way to it. For functions, a guess can also be a method with the same name on a thing that the tool does not know. An empty answer is not proof that nothing uses it.
 
 A code comment that starts with `WHY:` is a reason. `find` searches reasons, and `show` and `impact` list them. `[[Note name]]` inside one connects the file to that note. Read the reasons of a file before you change what they explain.
 

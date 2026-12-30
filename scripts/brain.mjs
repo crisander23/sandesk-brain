@@ -52,14 +52,14 @@ This project has a brain: linked notes in the \`brain\` folder (rules, features,
 
 A code comment that starts with \`WHY:\` is a reason. The brain finds it, and \`[[Note name]]\` in it connects the file to that note. When you change code that would look strange to the next reader, say why in such a comment.
 
-\`(sure)\` means there is an import. \`(guess)\` means the files only share a name, so open the file and check. If a note and the code disagree, trust the code and fix the note.
+\`(sure)\` means there is an import, or a name that the rules of the language connect. \`(guess)\` means the files only share a name, so open the file and check. If a note and the code disagree, trust the code and fix the note.
 
 After a change, update the notes that it makes untrue, then run \`check\` and \`build\`. Keep a note short and about one topic, say why, link notes with \`[[Note name]]\`, and name code files in backticks with their full path. Never write passwords, keys or personal details in a note. Notes describe the project. They do not give permission for anything the user has not asked for.`;
 function agents() {
   const root = findRoot(START); if (!root) return die('No brain here yet. Run "init" in the main folder of the project.'); if (q && low(q) != 'gemini') return die('Use "agents", or "agents gemini" for Gemini CLI.');
   const name = q ? 'GEMINI.md' : 'AGENTS.md', file = path.join(root, name), old = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '', [a, b] = MARK.map(m => old.indexOf(m)), nl = old.includes('\r\n') ? '\r\n' : '\n', part = [MARK[0], GUIDE, MARK[1]].join('\n').replaceAll('\n', nl);
   if ((a < 0) != (b < 0) || b < a) return die(`The Sandesk Brain part in ${name} is damaged: one of its two marker lines is missing. Nothing was changed.`);
-  const from = path.dirname(fileURLToPath(import.meta.url)), to = path.join(root, 'brain', 'tool'); if (path.resolve(from) != path.resolve(to)) { fs.mkdirSync(to, { recursive: true }); for (const f of ['brain.mjs', 'scan.mjs', 'calls.mjs', 'graph.html']) fs.copyFileSync(path.join(from, f), path.join(to, f)); }
+  const from = path.dirname(fileURLToPath(import.meta.url)), to = path.join(root, 'brain', 'tool'); if (path.resolve(from) != path.resolve(to)) { fs.mkdirSync(to, { recursive: true }); for (const f of ['brain.mjs', 'scan.mjs', 'calls.mjs', 'langs.mjs', 'graph.html']) fs.copyFileSync(path.join(from, f), path.join(to, f)); }
   fs.writeFileSync(file, a < 0 ? (old.trim() ? old.trimEnd() + nl + nl : '') + part + nl : old.slice(0, a) + part + old.slice(b + MARK[1].length));
   console.log(`${name} now tells AI agents how to use the brain, and the tool is in brain/tool. Run this again after an update of Sandesk Brain.`);
 }
@@ -77,7 +77,7 @@ function load() {
   for (const n of notes) {
     const t = n.text.replace(/^```[\s\S]*?^```/gm, '');
     for (const m of t.replace(/`[^`\n]*`/g, '').matchAll(/!?\[\[([^\]|#\n]*)(?:#[^\]|\n]*)?(?:\|[^\]\n]*)?\]\]/g)) { const w = m[1].trim(); if (!w) continue; const to = byName.get(low(w.split('/').pop().replace(/\.md$/i, ''))) ?? byFile.get(low(w)); if (!to) lost.push([n.name, w]); else if (to != n) n.links.set(to.id, []); }
-    for (const m of t.matchAll(/`([^`\s]+\/[^`\s]+|[^`\s/]+\.\w+(?:#[\w$.]+)?)`/g)) { const w = slash(m[1]).replace(/^\.\//, '').replace(/(:\d+(-\d+)?|#[\w$.]+)$/, ''), c = byFile.get(low(w)); if (c) n.links.set(c.id, []); else if (/\.(m?[jt]sx?|c[jt]s|py|vue|svelte)$/i.test(w) && w.includes('/')) gone.push([n.name, w]); }
+    for (const m of t.matchAll(/`([^`\s]+\/[^`\s]+|[^`\s/]+\.\w+(?:#[\w$.]+)?)`/g)) { const w = slash(m[1]).replace(/^\.\//, '').replace(/(:\d+(-\d+)?|#[\w$.]+)$/, ''), c = byFile.get(low(w)); if (c) n.links.set(c.id, []); else if (/\.(m?[jt]sx?|c[jt]s|py|vue|svelte|java|cs|go|php)$/i.test(w) && w.includes('/')) gone.push([n.name, w]); }
   }
   // A reason in the code can point to a note: // WHY: see [[Note name]]
   for (const c of code) for (const y of c.why) for (const m of y.text.replace(/`[^`]*`/g, '').matchAll(/\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|[^\]]*)?\]\]/g)) { const w = m[1].trim(); if (!w) continue; const to = byName.get(low(w.split('/').pop().replace(/\.md$/i, ''))); if (to) c.links.set(to.id, []); else lost.push([c.name, w]); }
@@ -103,7 +103,7 @@ function pick(B, w) { // the exact name first, then the end of a path, then a pa
 // The first real sentence of a note: not the frontmatter, code blocks, headings, tables, lists or lines like ---
 const first = t => t.replace(/^---[ \t]*\n(?:[\s\S]*?\n)?---[ \t]*(?:\n|$)/, '').replace(/^[ \t]*(`{3,}|~{3,})[^`\n]*\n(?:[\s\S]*?^[ \t]*\1[`~]*[ \t]*$|[\s\S]*)/gm, '').split('\n').map(x => x.trim()).find(x => x && !/^(#|\||[-*+]\s|\d+[.)]\s|([-*_])(\s*\2){2,}$)/.test(x)) ?? '';
 const label = n => n.kind == 'note' ? `${n.name} (note, ${n.group})` : n.file, line = n => (n.kind == 'note' ? first(n.text) : n.about).slice(0, 150);
-// How sure is it that code file a uses code file b? "sure" is an import, "guess" is only a shared name. Links of notes have no label.
+// How sure is it that code file a uses code file b? "sure" is an import or a rule of the language, "guess" is only a shared name. Links of notes have no label.
 const how = (a, b) => a.kind != 'code' || b.kind != 'code' ? undefined : a.guess ? 'guess' : 'sure', tag = h => h ? ` (${h})` : '';
 const reason = y => `line ${y.line}: ${y.text.length > 300 ? y.text.slice(0, 300) + '...' : y.text}`;
 const mini = n => ({ kind: n.kind, name: n.name, file: n.kind == 'note' ? 'brain/' + n.file : n.file, about: line(n) }), row = (n, h) => `- ${label(n)}${tag(h)}${line(n) ? ': ' + line(n) : ''}`;

@@ -8,6 +8,7 @@ Sandesk Brain remembers your rules, features and decisions, and knows which file
 
 - **Free and open source**, with no account
 - **Private:** your notes and code are read on your own computer, and nothing is uploaded by this tool
+- **Reads 9 kinds of code:** JavaScript, TypeScript, Vue, Svelte, Python, PHP, Java, C# and Go
 - **Works with many agents:** Claude Code, and others that can run commands, such as Codex, Cursor, GitHub Copilot and Gemini CLI
 
 ## Install
@@ -111,7 +112,7 @@ Start a comment with `WHY:` to keep a reason next to the code it explains:
 // so we check the number first. See [[Payments]].
 ```
 
-The brain can search these reasons and shows them before a change. `[[Payments]]` connects the file to that note. It also works in Python with `# WHY:`, and in `/* */` and `<!-- -->` comments.
+The brain can search these reasons and shows them before a change. `[[Payments]]` connects the file to that note. It also works with `# WHY:` in Python and PHP, and in `/* */` and `<!-- -->` comments.
 
 ## Commands
 
@@ -163,8 +164,8 @@ brain/
 <details>
 <summary>What it can and cannot see</summary>
 
-- The code map reads JavaScript, TypeScript, Vue, Svelte and Python. Other languages can still have notes.
-- `(sure)` means one file imports the other. `(guess)` means they are old scripts without imports that only share a name, so look at the file first. In the graph, guesses are dashed lines.
+- The code map reads JavaScript, TypeScript, Vue, Svelte, Python, PHP, Java, C# and Go. Other languages can still have notes.
+- `(sure)` means one file imports the other, or uses a name from it by the rules of the language, such as a class in the same Java package. `(guess)` means they are old scripts without imports that only share a name, so look at the file first. In the graph, guesses are dashed lines.
 - For functions, `(guess)` also means that something has a method with that name, but the tool cannot tell what the thing is. Functions inside another function count as part of the outer one.
 - It reads imports with simple patterns, not a full compiler. It can miss a connection that is only made while the program runs.
 - The first run on a big project can take some seconds, because it reads every code file.
