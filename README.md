@@ -90,6 +90,26 @@ Uses it directly, sure (2):
 
 Now it knows why the strange check is there, and which pages to test after the change.
 
+## With and without the brain
+
+![Bars that compare tokens to read. Read one function: 2,900 without the brain, 100 with it. Find out who uses a function: 26,400 with search and opening the files, 150 with search only, 125 with the brain.](docs/compare.svg)
+
+| Tokens to read, middle value | phpMyAdmin, 617 files | npm, 109 files |
+|---|---|---|
+| Read one function: the whole file | 2,900 | 740 |
+| Read one function: **with the brain** | **100** | **180** |
+| Who uses a function: search, then open the files | 26,400 | 3,900 |
+| Who uses a function: search only | 150 | 120 |
+| Who uses a function: **with the brain** | **125** | **120** |
+
+**A plain search can be just as short.** But it only shows lines with the same word. The brain also names the functions that use it, says which ones are sure, shows what is farther away, and lists the notes to read.
+
+These numbers count text, with 40 random functions in each project. They are not a test of how well an agent works, and your project will differ. The brain's own instructions cost about 1,300 tokens in a session that uses them in Claude Code, or about 300 in `AGENTS.md`. Try it on your own code, from a copy of this repository:
+
+```
+node tests/compare.mjs path/to/your/code
+```
+
 ## What you can say to your agent
 
 - "What does the brain say about payments?"
