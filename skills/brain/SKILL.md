@@ -27,6 +27,8 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/brain.mjs" <command>
 
 Connections between code files have a label. `(sure)` means there is an import. `(guess)` means the files only share a name: open the file and check before you rely on it. A file farther away is `(sure)` only when imports lead all the way to it.
 
+A code comment that starts with `WHY:` is a reason. `find` searches reasons, and `show` and `impact` list them. `[[Note name]]` inside one connects the file to that note. Read the reasons of a file before you change what they explain.
+
 Add `--json` for data, or `--root <folder>` for another project.
 
 ## Before larger work
@@ -40,6 +42,7 @@ Skip this for small edits and simple questions.
 ## After a change
 
 1. Update the notes that the change makes untrue. Add a note only for something a later session would need and could not see in the code.
+   If the reason belongs to one place in the code you are changing, and that code would look strange to the next reader, write a short `WHY:` comment there instead of a note.
 2. Run `check`. Read each note that is older than its code: correct it, or run `ok <note>` if it is still right. Do not use `ok --all` to make the list go away.
 3. Run `build`.
 

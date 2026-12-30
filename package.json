@@ -1,6 +1,6 @@
 {
   "name": "sandesk-brain",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "A project brain for AI agents: linked notes, a map of which code file uses which, and a graph you can click.",
   "homepage": "https://github.com/crisander23/sandesk-brain",
   "repository": "github:crisander23/sandesk-brain",

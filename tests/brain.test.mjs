@@ -41,6 +41,17 @@ test('the summary of a note is its first real sentence', () => {
   for (const k of Object.keys(notes)) assert.equal(json(d, 'show', k).about, say, k); assert.equal(json(d, 'show', 'Other').about, '**Bold** words stay.');
   const i = json(d, 'impact', 'src/pay.js').notes; assert.equal(i.length, 5); assert.ok(i.every(n => n.about == say)); assert.ok(run(d, 'find', 'money').out.includes('- Code (note, Start): ' + say));
 });
+test('WHY: comments are reasons that can be found, and they can point to notes', () => {
+  const d = make({ 'brain/brain.json': CONF, 'brain/Bank.md': '# Bank\nThe bank is slow.', 'brain/Other.md': '[[Bank]]',
+    'pay.js': "const s = '// WHY: not this', u = 'http://x'; // WHY: short one\n// TODO: later\n\n// WHY: the bank sends it twice,\n//   see [[Bank]] and `[[not this]]`.\n// NOTE: other\nexport const pay = 1;\n/**\n * WHY: rounding is\n * done late\n *\n * @param x no\n */\nconst grid = [[1, 2]]; // no reason",
+    'use.js': "import { pay } from './pay.js'", 'a.py': 't = """\n# WHY: not this\n"""\nx = 1  # WHY: python reason\n# WHY: [[Gone]]', 'b.vue': '<!-- WHY: a vue reason -->\n<script>\n</script>' });
+  const why = f => json(d, 'show', f).why.map(y => [y.line, y.text]);
+  assert.deepEqual(why('pay.js'), [[1, 'short one'], [4, 'the bank sends it twice, see [[Bank]] and `[[not this]]`.'], [9, 'rounding is done late']]); assert.deepEqual(why('a.py'), [[4, 'python reason'], [5, '[[Gone]]']]); assert.deepEqual(why('b.vue'), [[1, 'a vue reason']]);
+  assert.deepEqual(json(d, 'check').lost, [['a.py', 'Gone']]); assert.equal(json(d, 'show', 'b.vue').about, ''); assert.match(run(d, 'find', 'twice').out, /^- pay\.js.*\n  WHY, line 4: the bank/); assert.match(run(d, 'impact', 'pay.js').out, /Reasons in this file \(3\):\n- line 1: short one/);
+  assert.deepEqual(json(d, 'impact', 'pay.js').notes.map(n => n.name), ['Bank']); assert.match(run(d, 'show', 'Bank').out, /Code that points to it:\n- pay\.js/); assert.equal(run(d, 'path', 'pay.js', 'Bank').out.trim(), 'pay.js\n  -> Bank (note, Start)');
+  run(d, 'build'); assert.deepEqual(json(d, 'check').older, []); fs.appendFileSync(path.join(d, 'pay.js'), '\n// new'); assert.deepEqual(json(d, 'check').older, [['Bank', ['pay.js']]]); run(d, 'ok', 'Bank'); assert.deepEqual(json(d, 'check').older, []);
+  fs.writeFileSync(path.join(d, 'use.js'), '// WHY: [[Other]]'); run(d, 'build'); fs.appendFileSync(path.join(d, 'use.js'), '\n1'); assert.deepEqual(json(d, 'check').older, [['Other', ['use.js']]], 'a new link to an old note is watched too');
+});
 test('any AI agent can use the brain', () => {
   const d = make({ 'a.js': 'export const a = 1', 'AGENTS.md': '# Mine\r\n\r\nKeep this.\r\n' }), md = f => fs.readFileSync(path.join(d, f), 'utf8'); assert.equal(run(d, 'agents').code, 1); assert.ok(!fs.existsSync(path.join(d, 'brain')));
   run(d, 'init'); assert.equal(run(d, 'agents').code, 0); const one = md('AGENTS.md'); assert.ok(one.startsWith('# Mine\r\n\r\nKeep this.\r\n\r\n<!--')); assert.ok(!/[^\r]\n/.test(one)); assert.equal(run(d, 'agents').code, 0); assert.equal(md('AGENTS.md'), one, 'a second run changes nothing');

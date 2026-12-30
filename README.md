@@ -69,6 +69,17 @@ brain/
 
 When a note names a file in backticks, such as `src/pay.js`, the two are connected. If that file changes later, `check` says that the note must be read again.
 
+## Reasons in the code
+
+Start a comment with `WHY:` to keep a reason next to the code it explains:
+
+```js
+// WHY: the bank sends the same payment twice when it is slow,
+// so we check the number first. See [[Payments]].
+```
+
+`find` searches these reasons, `show` and `impact` list them with their line numbers, and `[[Payments]]` connects the file to that note. It also works in Python with `# WHY:`, and in `/* */` and `<!-- -->` comments.
+
 ## Good to know
 
 - The code map reads JavaScript, TypeScript, Vue, Svelte and Python. Other languages can still have notes.
