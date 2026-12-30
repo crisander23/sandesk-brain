@@ -1,6 +1,8 @@
 // Finds which function uses which. It works on the files that scan.mjs has read, and only runs when somebody asks about a function.
 // A "part" is a function, class, method or value at the top of a file. Functions inside a function belong to the outer one.
 
+import { SLOW, load, save } from './cache.mjs';
+
 // ---------- Hide text and comments, and keep every position the same ----------
 const hider = t => { const o = t.split(''); return [o, (a, b) => { for (let i = a; i < b; i++) if (o[i] != '\n') o[i] = ' '; }]; };
 const at = (re, t, i) => { re.lastIndex = i; return re.exec(t); };
@@ -108,10 +110,20 @@ function ownPy(s, top) {
 // ---------- Who uses what ----------
 const NO_USE = [/(?<![^\s;])import\b[^;'"()]*?['"] *['"]/g, /\bexport\s*(?:type\s*)?(?:\{[^}]*\}|\*[^;'"]*)(?:\s*from\s*' *')?/g, /\b(?:const|let|var)\s+(?:\{[^}]*\}|[\w$]+)\s*=\s*(?:await\s+)?(?:require|import)\s*\([^()]*\)/g, /\b(?:module\.)?exports\s*=\s*(?:\{[^{}()]*\}|[\w$]+\s*(?=[;\n]|$))/g, /\bexport\s+default\s+[\w$]+\s*(?=[;\n]|$)/g, /\bexports\.[\w$]+\s*=\s*[\w$]+\s*(?=[;\n]|$)/g], NO_USE_PY = [/^[ \t]*(?:from[ \t]+[.\w]+[ \t]+import[ \t]+(?:\([^)]*\)|[^\n]*)|import[ \t]+[^\n]*)/gm];
 const CHAIN = /(\.\.\.|\??\.\s*)?(#?[A-Za-z_$][\w$]*)((?:\s*\??\.\s*#?[A-Za-z_$][\w$]*)*)/g, blank = x => x.replace(/[^\n]/g, ' ');
+// What other files can see of a file
+const face = (c, F) => JSON.stringify([c.binds, c.pass, c.open, c.stars, c.guess, [...F.out], [...F.top.values()].map(p => [p.name, p.kind, p.cls, p.bases])]);
 export function calls(code) {
+  const began = performance.now(), old = code.memory && load(code.memory.name, code.memory.key), other = old && [...code.values()].filter(c => !c.parts && old.hash.get(c.file) != c.hash);
+  if (old && other.length <= 200) { const r = run(code, old, new Set(other.map(c => c.file))); if (r) { if (other.length) keep(code, r.files); return r.all; } }
+  const r = run(code); if (code.memory && performance.now() - began > SLOW) keep(code, r.files); return r.all;
+}
+const keep = (code, files) => save(code.memory.name, { key: code.memory.key, hash: new Map([...files.keys()].map(f => [f, code.get(f).hash])), files: new Map([...files].map(([f, F]) => [f, { py: F.py, top: F.top, out: F.out, start: F.start, seen: F.seen }])) });
+// With old, only the files in other are read. Nothing comes back when their outside changed: then all must be read
+function run(code, old, other) {
   const files = new Map(), methods = new Map(), owner = new Map(), all = new Map();
   for (const c of code.values()) {
     if (c.parts) { for (const p of c.parts) all.set(p.id, p); continue; } // Java, C#, Go and PHP: langs.mjs has done the work
+    if (old && !other.has(c.file)) { const F = old.files.get(c.file); files.set(c.file, { ...F, c, binds: new Map(c.binds.map(b => [b.as, b])) }); for (const n of F.top.values()) { all.set(n.id, n); if (n.kind == 'method') { const k = n.name.split('.').pop(); methods.set(k, [...(methods.get(k) ?? []), n]); } } if (c.guess) for (const n of F.top.keys()) if (n.length > 2 && !n.includes('.')) owner.set(n, owner.has(n) ? null : c.file); continue; }
     const py = c.file.endsWith('.py'), page = /\.(vue|svelte)$/i.test(c.file), [t, more] = page ? maskPage(c.text) : [py ? maskPy(c.text) : maskJs(c.text), ''], top = new Map(), out = new Map(), lines = [0]; for (let i = c.text.indexOf('\n'); i >= 0; i = c.text.indexOf('\n', i + 1)) lines.push(i + 1);
     const line = p => { let a = 0, b = lines.length; while (b - a > 1) { const m = (a + b) >> 1; lines[m] <= p ? a = m : b = m; } return a + 1; }, last = p => line(p.start + t.slice(p.start, p.end).trimEnd().length);
     for (const p of py ? partsPy(t) : partsJs(t)) { const old = top.get(p.name); if (old) { old.cut.push(...p.cut); old.span.push([p.start, p.end]); old.end = Math.max(old.end, last(p)); continue; } const n = { id: c.file + '#' + p.name, file: c.file, name: p.name, kind: p.kind, cls: p.cls, bases: p.kind != 'class' ? [] : (py ? /^\s*\(([^)]*)\)/ : /^[^{]*?\bextends\s+([\w$.]+)/).exec(t.slice(...p.cut[p.cut.length > 1 && py && t[p.cut[0][0]] == '@' ? 1 : 0]))?.[1].split(',').map(x => x.trim()).filter(x => /^[\w$.]+$/.test(x)) ?? [], line: line(p.start), end: last(p), cut: p.cut, span: [[p.start, p.end]], uses: new Map() }; top.set(p.name, n); all.set(n.id, n); if (p.kind == 'method') { const k = p.name.split('.').pop(); methods.set(k, [...(methods.get(k) ?? []), n]); } }
@@ -122,7 +134,8 @@ export function calls(code) {
       for (const m of t.matchAll(/\bexports\.([\w$]+)\s*=\s*([\w$]+)\s*(?:[;\n]|$)/g)) out.set(m[1], m[2]);
     }
     if (c.guess) for (const n of top.keys()) if (n.length > 2 && !n.includes('.')) owner.set(n, owner.has(n) ? null : c.file);
-    files.set(c.file, { c, py, t: (py ? NO_USE_PY : NO_USE).reduce((s, r) => s.replace(r, blank), t), more, top, out, line, binds: new Map(c.binds.map(b => [b.as, b])) });
+    const seen = face(c, { out, top }); if (old && old.files.get(c.file).seen != seen) return;
+    files.set(c.file, { c, py, seen, t: (py ? NO_USE_PY : NO_USE).reduce((s, r) => s.replace(r, blank), t), more, top, out, line, binds: new Map(c.binds.map(b => [b.as, b])) });
   }
   // A name inside a file, and a name that comes out of a file. Both can lead on to other files.
   const inside = (f, n, seen) => { const F = files.get(f), b = F?.binds.get(n); if (!F) return; return F.top.get(n) ?? (b ? (b.kind == 'all' ? undefined : outOf(b.file, b.kind == 'load' ? 'default' : b.name, seen)) : F.c.open.map(o => outOf(o, n, seen)).find(Boolean)); };
@@ -132,6 +145,7 @@ export function calls(code) {
   const member = (cls, name, up, deep = 0) => { if (!cls || cls.kind != 'class' || deep > 20) return; const F = files.get(cls.file), own = !up && F.top.get(`${cls.name}.${name}`); if (own) return own; for (const b of cls.bases) { const i = b.lastIndexOf('.'), from = i > 0 && F.binds.get(b.slice(0, i)), base = i < 0 ? inside(cls.file, b) : from && outOf(from.file, b.slice(i + 1)), x = base != cls && member(base, name, false, deep + 1); if (x) return x; } };
 
   for (const [file, F] of files) {
+    if (F.t == null) { if (F.start) all.set(F.start.id, F.start); continue; }
     const near = new Set([file, ...F.c.uses.keys()]), start = { id: file + '#', file, name: '', kind: 'file', line: 1, end: F.c.lines, uses: new Map() }; const o = F.t.split('');
     for (const p of F.top.values()) for (const [a, b] of p.span) for (let i = a; i < b; i++) if (o[i] != '\n') o[i] = ' ';
     const look = (P, s, base, own) => {
@@ -156,7 +170,7 @@ export function calls(code) {
       }
     };
     for (const p of F.top.values()) { const own = new Set(p.cut.flatMap(([a, b]) => [...(F.py ? ownPy(F.t.slice(a, b), p.kind == 'value' || p.kind == 'class') : ownJs(F.t.slice(a, b)))])); for (const [a, b] of p.cut) look(p, F.t.slice(a, b), a, own); }
-    look(start, o.join(''), 0, new Set()); if (F.more) look(start, F.more, 0, new Set()); if (start.uses.size) all.set(start.id, start);
+    look(start, o.join(''), 0, new Set()); if (F.more) look(start, F.more, 0, new Set()); if (start.uses.size) all.set(start.id, F.start = start); for (const p of F.top.values()) { delete p.cut; delete p.span; }
   }
-  return all;
+  return { all, files };
 }

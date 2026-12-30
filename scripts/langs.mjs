@@ -98,23 +98,36 @@ function vars(s, k, p) {
 
 // ---------- Connect everything ----------
 const CHAIN = { java: /(\.\s*|::\s*)?([A-Za-z_$][\w$]*)((?:\s*(?:\.|::)\s*[A-Za-z_$][\w$]*)*)/g, cs: /([?!]?\.\s*)?(@?[A-Za-z_]\w*)((?:\s*[?!]?\.\s*[A-Za-z_]\w*)*)/g, go: /(\.\s*)?([A-Za-z_]\w*)((?:\s*\.\s*[A-Za-z_]\w*)*)/g, php: /((?:\??->|::)\s*)?(\$?[A-Za-z_]\w*(?:\\\w+)*|(?:\\\w+)+)((?:\s*(?:\??->|::)\s*\$?[A-Za-z_]\w*)*)/g };
-export function connect(root, list) {
-  const files = new Map(), reg = new Map(), goPkg = new Map(), everywhere = [], byMethod = new Map(), extra = new Map();
+// The go.mod files over the Go files: the name of a module, and its folder
+export function goMods(root, files) {
+  const mods = new Map(), modOf = d => { if (mods.has(d)) return mods.get(d); const f = path.join(d, 'go.mod'), up = path.dirname(d); mods.set(d, null); let r = null; if (fs.existsSync(f)) { const m = /^\s*module\s+"?([^\s"]+)/m.exec(fs.readFileSync(f, 'utf8')); if (m) r = { name: m[1], dir: d }; } else if (up != d) r = modOf(up); mods.set(d, r); return r; };
+  return [...new Set([...new Set(files.filter(f => /\.go$/i.test(f)).map(f => path.resolve(root, path.posix.dirname(f))))].map(modOf).filter(Boolean))];
+}
+// What other files can see of a file. When this stays the same, a change in the file cannot change the links of the others
+const face = F => JSON.stringify([F.ns, F.pkg, [...F.names], F.open, F.fixed, F.all, F.parts.map(p => [p.name, p.kind, p.type, p.cls?.name, p.ns, p.bases, p.of, p.fixed, p.maker, p.extra, p.recv, p.owner])]);
+// known: the go.mod files. was: the older versions of the files that changed; then only those are read, and false means that all must be read
+export function connect(root, list, known, was) {
+  const files = new Map(), reg = new Map(), goPkg = new Map(), everywhere = [], byMethod = new Map(), extra = new Map(), texts = new Map();
   for (const c of list) {
-    const k = kindOf(c.file), t = mask(c.text, k), F = { c, k, t, ns: '', parts: [], names: new Map(), open: [], fixed: [], lines: [0] }; for (let i = c.text.indexOf('\n'); i >= 0; i = c.text.indexOf('\n', i + 1)) F.lines.push(i + 1); files.set(c.file, F);
+    if (c.F) { files.set(c.file, c.F); continue; }
+    const k = kindOf(c.file), t = mask(c.text, k), F = c.F = { c, k, ns: '', parts: [], names: new Map(), open: [], fixed: [], all: [] }, lines = [0]; for (let i = c.text.indexOf('\n'); i >= 0; i = c.text.indexOf('\n', i + 1)) lines.push(i + 1); texts.set(F, { t, lines }); files.set(c.file, F);
     if (k == 'java') { F.ns = /^\s*(?:@[^\n]*\n\s*)*package\s+([\w.]+)\s*;/m.exec(t)?.[1] ?? ''; for (const m of t.matchAll(/^[ \t]*import\s+(static\s+)?([\w.]+?)(\.\*)?\s*;/gm)) if (m[3]) (m[1] ? F.fixed : F.open).push(m[2]); else F.names.set(m[2].split('.').pop(), m[2]); }
-    if (k == 'cs') for (const m of t.matchAll(/^[ \t]*(global\s+)?using\s+(static\s+)?(?:(\w+)\s*=\s*)?([\w.]+)\s*;/gm)) if (m[3]) F.names.set(m[3], m[4]); else if (m[2]) F.fixed.push(m[4]); else (m[1] ? everywhere : F.open).push(m[4]);
+    if (k == 'cs') for (const m of t.matchAll(/^[ \t]*(global\s+)?using\s+(static\s+)?(?:(\w+)\s*=\s*)?([\w.]+)\s*;/gm)) if (m[3]) F.names.set(m[3], m[4]); else if (m[2]) F.fixed.push(m[4]); else (m[1] ? F.all : F.open).push(m[4]);
     if (k == 'php') for (const m of t.matchAll(/^[ \t]*use\s+(?:(?:function|const)\s+)?([\w\\]+)(?:\s*\{([^}]*)\})?(?:\s+as\s+(\w+))?((?:\s*,\s*[\w\\]+(?:\s+as\s+\w+)?)*)\s*;/gm)) { const one = (n, as) => { n = n.replaceAll('\\', '.').replace(/^\./, ''); F.names.set(as ?? n.split('.').pop(), n); }; if (m[2] != null) for (const x of m[2].split(',')) { const y = /^\s*(?:(?:function|const)\s+)?([\w\\]+)(?:\s+as\s+(\w+))?/.exec(x); if (y) one(m[1].replace(/\\$/, '') + '\\' + y[1], y[2]); } else { one(m[1], m[3]); for (const x of m[4].matchAll(/([\w\\]+)(?:\s+as\s+(\w+))?/g)) one(x[1], x[2]); } }
-    if (k == 'go') { F.ns = path.posix.dirname(c.file); const n = /^\s*package\s+(\w+)/m.exec(t)?.[1]; if (n && !/_test$/.test(n)) goPkg.set(F.ns, n); golang(t, F); } else braces(t, k, F);
+    if (k == 'go') { F.ns = path.posix.dirname(c.file); const n = /^\s*package\s+(\w+)/m.exec(t)?.[1]; if (n && !/_test$/.test(n)) F.pkg = n; golang(t, F); } else braces(t, k, F);
     if (k == 'php') for (const p of F.parts) if (!p.of && p.kind == 'value' && p.cls) p.of = /@var\s+\??([\w\\]+)(?:\|null)?(?![\w\\|[<])(?:(?!\*\/)[\s\S])*\*\/\s*$/.exec(c.text.slice(Math.max(0, p.start - 300), p.start))?.[1];
     const own = new Map(); F.parts = F.parts.filter(p => { p.file = c.file; p.id = `${c.file}#${p.name}`; p.span = [[p.start, p.end]]; p.uses = new Map(); const o = own.get(p.id); if (o) { o.span.push([p.start, p.end]); o.end = Math.max(o.end, p.end); o.bases.push(...p.bases); return false; } own.set(p.id, p); return true; }); for (const p of F.parts) if (p.cls) p.cls = own.get(p.cls.id); // the same class twice in one file is one part
-    for (const p of F.parts) { const key = k + ':' + p.ns; if (!reg.has(key)) reg.set(key, new Map()); const m = reg.get(key); p.table = m; m.set(p.name, [...(m.get(p.name) ?? []), p]); if (p.kind == 'method') { const n = p.name.split('.').pop(); byMethod.set(k + n, [...(byMethod.get(k + n) ?? []), p]); if (p.extra) extra.set(n, [...(extra.get(n) ?? []), p]); } }
     c.names = F.parts.filter(p => p.kind != 'value').map(p => p.name); c.parts = F.parts;
   }
+  for (const F of files.values()) {
+    const { k } = F; if (F.pkg) goPkg.set(F.ns, F.pkg); everywhere.push(...F.all);
+    for (const p of F.parts) { const key = k + ':' + p.ns; p.table = key; if (!reg.has(key)) reg.set(key, new Map()); const m = reg.get(key); m.set(p.name, [...(m.get(p.name) ?? []), p]); if (p.kind == 'method') { const n = p.name.split('.').pop(); byMethod.set(k + n, [...(byMethod.get(k + n) ?? []), p]); if (p.extra) extra.set(n, [...(extra.get(n) ?? []), p]); } }
+  }
   // Go: the folder of an import, from the go.mod files
-  const mods = new Map(), modOf = d => { if (mods.has(d)) return mods.get(d); const f = path.join(d, 'go.mod'), up = path.dirname(d); mods.set(d, null); let r = null; if (fs.existsSync(f)) { const m = /^\s*module\s+"?([^\s"]+)/m.exec(fs.readFileSync(f, 'utf8')); if (m) r = { name: m[1], dir: d }; } else if (up != d) r = modOf(up); mods.set(d, r); return r; };
-  const goFiles = [...files.values()].filter(F => F.k == 'go'), known = goFiles.length ? new Set(goFiles.map(F => modOf(path.resolve(root, F.ns))).filter(Boolean)) : [];
-  for (const F of goFiles) for (const m of F.t.matchAll(/^import\s*(?:\(([^)]*)\)|[^\n]+)/gm)) for (const x of m[0].matchAll(/(?:([\w.]+)\s+)?"( *)"/g)) { const at = m.index + x.index + x[0].indexOf('"') + 1, spec = F.c.text.slice(at, at + x[2].length), mod = [...known].filter(y => spec == y.name || spec.startsWith(y.name + '/')).sort((a, b) => b.name.length - a.name.length)[0], name = x[1] == 'import' ? null : x[1], dir = mod && (path.relative(root, path.join(mod.dir, spec.slice(mod.name.length))).replaceAll('\\', '/') || '.'); if (name == '.') { if (dir) F.open.push(dir); } else F.names.set(name ?? goPkg.get(dir) ?? spec.split('/').pop().replace(/^go-|\.v\d+$/g, ''), dir ?? null); }
+  const goFiles = [...files.values()].filter(F => F.k == 'go');
+  for (const F of goFiles) if (texts.has(F)) for (const m of texts.get(F).t.matchAll(/^import\s*(?:\(([^)]*)\)|[^\n]+)/gm)) for (const x of m[0].matchAll(/(?:([\w.]+)\s+)?"( *)"/g)) { const at = m.index + x.index + x[0].indexOf('"') + 1, spec = F.c.text.slice(at, at + x[2].length), mod = [...known].filter(y => spec == y.name || spec.startsWith(y.name + '/')).sort((a, b) => b.name.length - a.name.length)[0], name = x[1] == 'import' ? null : x[1], dir = mod && (path.relative(root, path.join(mod.dir, spec.slice(mod.name.length))).replaceAll('\\', '/') || '.'); if (name == '.') { if (dir) F.open.push(dir); } else F.names.set(name ?? goPkg.get(dir) ?? spec.split('/').pop().replace(/^go-|\.v\d+$/g, ''), dir ?? null); }
+
+  if (was) for (const c of was) if (face(c.F) != face(files.get(c.file))) return false;
 
   const same = (a, b) => { const x = a.split('/'), y = b.split('/'); let i = 0; while (i < x.length - 1 && x[i] == y[i]) i++; return i; };
   const near = (l, f) => { if (l.length < 2) return l; const own = l.filter(p => p.file == f); if (own.length) return own; const best = Math.max(...l.map(p => same(p.file, f))); return l.filter(p => same(p.file, f) == best).slice(0, 4); };
@@ -129,15 +142,15 @@ export function connect(root, list) {
     const ns = p?.ns ?? F.ns; if (k != 'cs') { const x = get(k, ns, n, f); if (x.length) return x; } else for (let s = ns; ; s = s.includes('.') ? s.slice(0, s.lastIndexOf('.')) : '') { const x = get(k, s, n, f); if (x.length) return x; if (!s) break; }
     for (const o of k == 'cs' ? [...F.open, ...everywhere] : F.open) { const x = get(k, o, n, f); if (x.length) return x; } return k == 'php' ? (ns && !r.length ? get(k, '', n, f).filter(x => !x.type) : full(k, (ns ? ns + '.' : '') + n, f)) : r.length ? full(k, n, f) : [];
   };
-  const whole = T => T.table.get(T.name).filter(x => x.type);
-  const member = (types, n, up, deep = 0) => { if (deep > 12) return []; for (const T of types) { const r = once(`${T.id}>${n}|${up ? 1 : ''}`, () => { if (!up) { const x = near(T.table.get(`${T.name}.${n}`) ?? [], T.file); if (x.length) return x; } for (const D of near(whole(T), T.file)) for (const b of D.bases) { const x = member(resolve(files.get(D.file), D, b).filter(y => y.type && y != T), n, false, deep + 1); if (x.length) return x; } return []; }); if (r.length) return r; } return []; };
+  const whole = T => reg.get(T.table).get(T.name).filter(x => x.type);
+  const member = (types, n, up, deep = 0) => { if (deep > 12) return []; for (const T of types) { const r = once(`${T.id}>${n}|${up ? 1 : ''}`, () => { if (!up) { const x = near(reg.get(T.table).get(`${T.name}.${n}`) ?? [], T.file); if (x.length) return x; } for (const D of near(whole(T), T.file)) for (const b of D.bases) { const x = member(resolve(files.get(D.file), D, b).filter(y => y.type && y != T), n, false, deep + 1); if (x.length) return x; } return []; }); if (r.length) return r; } return []; };
   const typeOf = (F, p, s) => { if (!s) return []; if (!s.endsWith('()')) return resolve(F, p, s).filter(x => x.type); const x = resolve(F, p, s.slice(0, -2))[0]; return !x ? [] : x.type ? [x] : typeOf(files.get(x.file), x, x.of); };
 
   const maker = types => types.filter(T => T.type).flatMap(T => get(kindOf(T.file), T.ns, `${T.name}.${/\.php$/i.test(T.file) ? '__construct' : T.name.split('.').pop()}`, T.file)).filter(x => x.maker), field = (k, parts, n, call) => k == 'php' && !(call && n == parts.length - 1) ? '$' + parts[n] : parts[n]; // PHP: ->name is a property, ->name() is a method
 
   const later = [];
-  for (const F of files.values()) {
-    const { k, t, c } = F, line = p => { let a = 0, b = F.lines.length; while (b - a > 1) { const m = (a + b) >> 1; F.lines[m] <= p ? a = m : b = m; } return a + 1; }, top = { id: c.file + '#', file: c.file, name: '', kind: 'file', line: 1, end: c.lines, uses: new Map(), ns: F.ns, span: [[0, t.length]] };
+  for (const [F, { t, lines }] of texts) {
+    const { k, c } = F, line = p => { let a = 0, b = lines.length; while (b - a > 1) { const m = (a + b) >> 1; lines[m] <= p ? a = m : b = m; } return a + 1; }, top = { id: c.file + '#', file: c.file, name: '', kind: 'file', line: 1, end: c.lines, uses: new Map(), ns: F.ns, span: [[0, t.length]] };
     const spans = F.parts.flatMap(p => p.span.filter(([a, b]) => b > a).map(s => [s, p])).sort((a, b) => a[0][0] - b[0][0] || b[0][1] - a[0][1]), file = (to, name) => { if (to != c.file) c.uses.set(to, [...new Set([...(c.uses.get(to) ?? []), ...(name ? [name] : [])])]); };
     // every piece of text belongs to the innermost part
     const pieces = new Map([[top, []]]), stack = [[top, t.length]]; let at = 0; const take = e => { if (e > at) { pieces.get(stack[stack.length - 1][0]).push([at, e]); at = e; } }, up = () => { take(stack[stack.length - 1][1]); stack.pop(); }; for (const [[a, b], p] of spans) { while (stack.length > 1 && stack[stack.length - 1][1] <= a) up(); take(a); if (!pieces.has(p)) pieces.set(p, []); stack.push([p, b]); } while (stack.length) up();
@@ -173,10 +186,11 @@ export function connect(root, list) {
     for (const p of F.parts) { p.line = line(p.start); p.last = line(p.start + t.slice(p.start, p.end).trimEnd().length); } if (top.uses.size) c.parts = [...F.parts, top];
   }
   // An unknown thing has a method with this name: a guess, when this file or a file that it uses has such a method
-  for (const [F, P, n, pos] of later) { const l = (byMethod.get(F.k + n) ?? []).filter(x => x.file == F.c.file || F.c.uses.has(x.file)); if (l.length > 3) continue; for (const x of l) if (x.id != P.id && !P.uses.has(x.id)) { let a = 0, b = F.lines.length; while (b - a > 1) { const m = (a + b) >> 1; F.lines[m] <= pos ? a = m : b = m; } P.uses.set(x.id, { sure: false, line: a + 1 }); } }
+  for (const [F, P, n, pos] of later) { const l = (byMethod.get(F.k + n) ?? []).filter(x => x.file == F.c.file || F.c.uses.has(x.file)); if (l.length > 3) continue; for (const x of l) if (x.id != P.id && !P.uses.has(x.id)) { const { lines } = texts.get(F); let a = 0, b = lines.length; while (b - a > 1) { const m = (a + b) >> 1; lines[m] <= pos ? a = m : b = m; } P.uses.set(x.id, { sure: false, line: a + 1 }); } }
   // A call to a method of an interface or a parent can end in the class that has its own version: a guess
   const own = (from, to) => { if (from.id != to.id && !from.uses.has(to.id)) from.uses.set(to.id, { sure: false, line: from.line }); };
   for (const F of files.values()) for (const p of F.parts) if (p.kind == 'method' && p.cls && !p.fixed && p.cls.bases.length) for (const x of member([p.cls], p.name.split('.').pop(), true)) if (x.kind == 'method' && !x.fixed) own(x, p);
   for (const F of goFiles) for (const T of F.parts) if (T.kind == 'interface') { const l = F.parts.filter(x => x.cls == T && x.kind == 'method'); if (!l.length) continue; const names = l.map(x => x.name.split('.').pop()), some = (byMethod.get('go' + names[0]) ?? []).filter(x => x.owner && names.every(n => reg.get('go:' + x.ns).has(`${x.owner}.${n}`))); if (some.length <= 10) for (const x of some) for (const i of l) for (const y of reg.get('go:' + x.ns).get(`${x.owner}.${i.name.split('.').pop()}`)) own(i, y); }
-  for (const F of files.values()) for (const p of F.c.parts) { if (p.last) p.end = p.last; }
+  for (const F of texts.keys()) for (const p of F.c.parts) { if (p.last) p.end = p.last; delete p.last; delete p.span; }
+  return true;
 }

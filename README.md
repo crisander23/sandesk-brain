@@ -65,25 +65,27 @@ You want to change the payment code. The agent asks the brain first:
 Reasons in this file (1):
 - line 4: the bank sends the same payment twice when it is slow, so we check the number first.
 
-Uses it directly (2):
-- src/orders.js (sure)
-- src/pages/checkout.js (sure)
+Uses it directly, sure (2):
+- src/orders.js
+- src/pages/checkout.js
 
-Farther away (2): src/pages/kitchen.js (sure), src/server.js (sure)
+Farther away, sure (2):
+- src/pages/kitchen.js
+- src/server.js
 
 Notes to read:
 - Orders (note, Features): An order is saved before it is paid, so nothing gets lost.
 - Payments (note, Features): The bank can send the same payment twice, so we check the number first.
 ```
 
-It can ask about one function too:
+It can ask about one function too. The number is the line:
 
 ```text
 > impact isPaidBefore
 
-Uses it directly (2):
-- src/orders.js#finishOrder (sure), line 31
-- src/payments.js#pay (sure), line 12
+Uses it directly, sure (2):
+- src/orders.js: finishOrder:31
+- src/payments.js: pay:12
 ```
 
 Now it knows why the strange check is there, and which pages to test after the change.
@@ -124,18 +126,35 @@ Your agent runs these for you. You can also run them yourself.
 | `show <name>` | One note or file, and everything it connects to |
 | `impact <file>` | What may break when this file changes, and which notes to read |
 | `impact <function>` | Which functions use this one. If two files have it, write `impact file#function` |
+| `code <function>` | Only the lines of that function, not the whole file |
 | `path <a> <b>` | How two things are connected |
 | `check` | Broken links, lonely notes, and notes that are older than their code |
 | `ok <note>` | The note is still right after its code changed |
 | `build` | Save the state and make `brain/graph.html`, a graph you can click |
 | `init` | Make a brain in a new project |
 | `agents` | Let any AI agent use this brain |
+| `connect <app>` | Which notes to copy to a note app, such as Notion |
+
+Answers are short, so your agent uses fewer tokens. Add `--all` for the full lists.
 
 After you run `agents`, your project has its own copy of the tool:
 
 ```
 node brain/tool/brain.mjs find payment
 ```
+
+## Connect your notes to Notion or Obsidian
+
+This is optional.
+
+- **Obsidian:** choose "Open folder as vault" and pick the `brain` folder. That's all.
+- **Notion:** connect Notion to your AI agent first (in Claude, that is the Notion connector). Then say:
+
+  > Copy the brain to Notion
+
+  Your agent shows what it will copy and waits for your yes. Next time, it copies only the notes that changed. Other note apps work the same way, if your agent can connect to them.
+
+The brain in your project stays the main copy. This tool never asks for your Notion password or key, and it keeps the page links in `brain/apps.json`, which is not saved in Git.
 
 ## Update
 
@@ -154,6 +173,7 @@ brain/
   Rules/ Features/ Decisions/
   state.json      remembers the code as it was when each note was written
   graph.html      made by "build", not saved in Git
+  apps.json       links to your copies in note apps, only if you use them, not saved in Git
   tool/           a copy of the tool, only if you ran "agents"
 ```
 
@@ -165,10 +185,10 @@ brain/
 <summary>What it can and cannot see</summary>
 
 - The code map reads JavaScript, TypeScript, Vue, Svelte, Python, PHP, Java, C# and Go. Other languages can still have notes.
-- `(sure)` means one file imports the other, or uses a name from it by the rules of the language, such as a class in the same Java package. `(guess)` means they are old scripts without imports that only share a name, so look at the file first. In the graph, guesses are dashed lines.
-- For functions, `(guess)` also means that something has a method with that name, but the tool cannot tell what the thing is. Functions inside another function count as part of the outer one.
+- "sure" means one file imports the other, or uses a name from it by the rules of the language, such as a class in the same Java package. "guess" means they are old scripts without imports that only share a name, so look at the file first. In the graph, guesses are dashed lines.
+- For functions, "guess" also means that something has a method with that name, but the tool cannot tell what the thing is. Functions inside another function count as part of the outer one.
 - It reads imports with simple patterns, not a full compiler. It can miss a connection that is only made while the program runs.
-- The first run on a big project can take some seconds, because it reads every code file.
+- The first run on a big project can take some seconds, because it reads every code file. After that it remembers the files that did not change. Add `--fresh` to read everything again.
 - The graph shows the 400 most connected code files. The commands use all of them.
 
 </details>
@@ -177,6 +197,8 @@ brain/
 <summary>Privacy and safety</summary>
 
 - The tool has no other packages and uses no internet once it is installed. Your AI agent is separate: what it reads from the brain goes to its own AI service, like the rest of your code.
+- To be fast, it keeps the code map of bigger projects in the cache folder of your own user, never in the project. That has names, links and `WHY:` comments, not your full code. Maps that are not used for 30 days are removed. Set `SANDESK_BRAIN_CACHE=off` to turn it off.
+- Notes go to an app such as Notion only when you ask for it.
 - Do not write passwords or keys in the notes. They are saved with your project.
 - In Claude Code, the plugin prints one line at the start of a session if the project has a brain. That line has only numbers, never text from the project.
 
