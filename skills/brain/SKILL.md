@@ -23,6 +23,7 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/brain.mjs" <command>
 | `ok <note>` | Mark a note as still right after its code changed |
 | `build` | Save the state and make `brain/graph.html` |
 | `init` | Make a brain in a project that has none |
+| `agents` | Let other AI agents (Codex, Cursor and more) use this brain. It adds `brain/tool` and a part in `AGENTS.md`; `agents gemini` uses `GEMINI.md`. Only when the user asks |
 
 Connections between code files have a label. `(sure)` means there is an import. `(guess)` means the files only share a name: open the file and check before you rely on it. A file farther away is `(sure)` only when imports lead all the way to it.
 

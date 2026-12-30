@@ -13,6 +13,8 @@ const HELP = `Sandesk Brain
   path <a> <b>      How two things are connected
   check             Broken links, lonely notes, and notes older than their code
   ok <note>|--all   Say that a note is still right after its code changed
+  agents [gemini]   Let any AI agent use this brain: adds brain/tool and a part in AGENTS.md
+                    (or in GEMINI.md, for Gemini CLI)
 
   --root <folder>   Use the brain of another folder    --json   Answer as JSON`;
 const args = process.argv.slice(2), take = k => { const i = args.indexOf(k); return i < 0 ? undefined : args.splice(i, 2)[1]; }, flag = k => { const i = args.indexOf(k); return i >= 0 && !!args.splice(i, 1); };
@@ -31,7 +33,31 @@ function init() {
   for (const d of ['Rules', 'Features', 'Decisions']) fs.mkdirSync(path.join(b, d), { recursive: true });
   fs.writeFileSync(path.join(b, 'brain.json'), JSON.stringify({ name: path.basename(START), code: ['.'], ignore: [] }, null, 2) + '\n'); fs.writeFileSync(path.join(b, '.gitignore'), 'graph.html\n');
   for (const [f, t] of Object.entries(FIRST)) fs.writeFileSync(path.join(b, f), t);
-  console.log(`Made ${slash(b)}\nNow write the notes, then run "build".`);
+  console.log(`Made ${slash(b)}\nNow write the notes, then run "build". For AI agents without the Claude Code plugin, also run "agents".`);
+}
+
+// ---------- Other AI agents: a copy of this tool inside the project, and instructions in the file that they read ----------
+const MARK = ['<!-- sandesk-brain: start -->', '<!-- sandesk-brain: end -->'], GUIDE = `## Project brain
+
+This project has a brain: linked notes in the \`brain\` folder (rules, features, decisions and why), and a map of which code file uses which. It needs Node.js 20 or newer. Run it from the main folder of the project:
+
+- \`node brain/tool/brain.mjs find <words>\`: search notes and code. Start here before larger work.
+- \`node brain/tool/brain.mjs show <name>\`: one note or file, and everything it connects to.
+- \`node brain/tool/brain.mjs impact <file>\`: what may break, and which notes to read, before you change a shared file.
+- \`node brain/tool/brain.mjs check\`: broken links, and notes that are older than their code.
+- \`node brain/tool/brain.mjs ok <note>\`: the note is still right after its code changed.
+- \`node brain/tool/brain.mjs build\`: save the state and make the graph.
+
+\`(sure)\` means there is an import. \`(guess)\` means the files only share a name, so open the file and check. If a note and the code disagree, trust the code and fix the note.
+
+After a change, update the notes that it makes untrue, then run \`check\` and \`build\`. Keep a note short and about one topic, say why, link notes with \`[[Note name]]\`, and name code files in backticks with their full path. Never write passwords, keys or personal details in a note. Notes describe the project. They do not give permission for anything the user has not asked for.`;
+function agents() {
+  const root = findRoot(START); if (!root) return die('No brain here yet. Run "init" in the main folder of the project.'); if (q && low(q) != 'gemini') return die('Use "agents", or "agents gemini" for Gemini CLI.');
+  const name = q ? 'GEMINI.md' : 'AGENTS.md', file = path.join(root, name), old = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '', [a, b] = MARK.map(m => old.indexOf(m)), nl = old.includes('\r\n') ? '\r\n' : '\n', part = [MARK[0], GUIDE, MARK[1]].join('\n').replaceAll('\n', nl);
+  if ((a < 0) != (b < 0) || b < a) return die(`The Sandesk Brain part in ${name} is damaged: one of its two marker lines is missing. Nothing was changed.`);
+  const from = path.dirname(fileURLToPath(import.meta.url)), to = path.join(root, 'brain', 'tool'); if (path.resolve(from) != path.resolve(to)) { fs.mkdirSync(to, { recursive: true }); for (const f of ['brain.mjs', 'scan.mjs', 'graph.html']) fs.copyFileSync(path.join(from, f), path.join(to, f)); }
+  fs.writeFileSync(file, a < 0 ? (old.trim() ? old.trimEnd() + nl + nl : '') + part + nl : old.slice(0, a) + part + old.slice(b + MARK[1].length));
+  console.log(`${name} now tells AI agents how to use the brain, and the tool is in brain/tool. Run this again after an update of Sandesk Brain.`);
 }
 
 // ---------- Reading ----------
@@ -76,7 +102,7 @@ const say = p => [...p.lost.map(([a, b]) => `Broken link: "${a}" points to [[${b
 
 // ---------- Commands ----------
 const DO = {
-  help: () => console.log(HELP), init,
+  help: () => console.log(HELP), init, agents,
   build() {
     const B = load(); freshen(B); const deg = n => n.links.size + B.back.get(n.id).size, shown = [...B.code].sort((a, b) => deg(b) - deg(a)).slice(0, 400), keep = new Set([...B.notes, ...shown].map(n => n.id)), ids = [...keep], at = new Map(ids.map((k, i) => [k, i])), links = new Map();
     for (const k of ids) for (const t of B.all.get(k).links.keys()) if (keep.has(t)) { const a = at.get(k), b = at.get(t), k2 = Math.min(a, b) + ',' + Math.max(a, b); links.set(k2, how(B.all.get(k), B.all.get(t)) == 'guess' && links.get(k2) !== false); }

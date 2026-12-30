@@ -1,15 +1,17 @@
 # Sandesk Brain
 
-A project brain for coding agents. It is a [Claude Code](https://code.claude.com) plugin that gives the agent two things it loses between sessions:
+A project brain for coding agents. It works with any AI agent that can run commands, and it is also a [Claude Code](https://code.claude.com) plugin. It gives the agent two things it loses between sessions:
 
 - **Linked notes** for what the code cannot say: rules, features, decisions and why. They are normal Markdown files with `[[links]]`, so Obsidian can open them too.
 - **A code map** of which file uses which. It is read from the real files each time, so it does not get old.
 
-Everything stays on your computer. The tool has no packages to install, uses no internet, and needs no account.
+Everything stays on your computer. The tool has no other packages, uses no internet once it is installed, and needs no account.
 
 ## Install
 
-You need [Node.js](https://nodejs.org) 20 or newer. In Claude Code:
+You need [Node.js](https://nodejs.org) 20 or newer.
+
+### Claude Code
 
 ```
 /plugin marketplace add crisander23/sandesk-brain
@@ -17,6 +19,21 @@ You need [Node.js](https://nodejs.org) 20 or newer. In Claude Code:
 ```
 
 Then open a project and say **"make a brain for this project"**. After that, the agent looks things up before larger work and updates the notes after a change.
+
+### Codex, Cursor, GitHub Copilot, Gemini CLI and other agents
+
+You also need [Git](https://git-scm.com). In the main folder of your project, run:
+
+```
+npx -y github:crisander23/sandesk-brain init
+npx -y github:crisander23/sandesk-brain agents
+```
+
+Then ask your agent: **"Read AGENTS.md, then write the notes of the project brain."**
+
+`agents` puts a copy of the tool in `brain/tool`, so it works without internet from then on. It also adds a short part to `AGENTS.md`, a file that many agents read by themselves. The rest of that file stays as it is. Gemini CLI reads `GEMINI.md`, so use `agents gemini` for it. If your agent reads neither, tell it to read `AGENTS.md`.
+
+After an update of Sandesk Brain, run `agents` again.
 
 ## What the agent can ask
 
@@ -30,6 +47,7 @@ Then open a project and say **"make a brain for this project"**. After that, the
 | `ok <note>` | The note is still right after its code changed |
 | `build` | Save the state and make `brain/graph.html`, a graph you can click |
 | `init` | Make a brain in a new project |
+| `agents` | Let any AI agent use this brain |
 
 You can run them yourself, and so can any other agent that can use a terminal:
 
@@ -46,6 +64,7 @@ brain/
   Rules/ Features/ Decisions/
   state.json      remembers the code as it was when each note was written
   graph.html      made by "build", not saved in Git
+  tool/           a copy of the tool, only if you ran "agents"
 ```
 
 When a note names a file in backticks, such as `src/pay.js`, the two are connected. If that file changes later, `check` says that the note must be read again.

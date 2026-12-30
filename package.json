@@ -1,0 +1,19 @@
+{
+  "name": "sandesk-brain",
+  "version": "0.2.0",
+  "description": "A project brain for AI agents: linked notes, a map of which code file uses which, and a graph you can click.",
+  "homepage": "https://github.com/crisander23/sandesk-brain",
+  "repository": "github:crisander23/sandesk-brain",
+  "bin": {
+    "sandesk-brain": "scripts/brain.mjs"
+  },
+  "files": [
+    "scripts"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node --test"
+  }
+}

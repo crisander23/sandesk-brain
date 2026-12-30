@@ -41,6 +41,15 @@ test('the summary of a note is its first real sentence', () => {
   for (const k of Object.keys(notes)) assert.equal(json(d, 'show', k).about, say, k); assert.equal(json(d, 'show', 'Other').about, '**Bold** words stay.');
   const i = json(d, 'impact', 'src/pay.js').notes; assert.equal(i.length, 5); assert.ok(i.every(n => n.about == say)); assert.ok(run(d, 'find', 'money').out.includes('- Code (note, Start): ' + say));
 });
+test('any AI agent can use the brain', () => {
+  const d = make({ 'a.js': 'export const a = 1', 'AGENTS.md': '# Mine\r\n\r\nKeep this.\r\n' }), md = f => fs.readFileSync(path.join(d, f), 'utf8'); assert.equal(run(d, 'agents').code, 1); assert.ok(!fs.existsSync(path.join(d, 'brain')));
+  run(d, 'init'); assert.equal(run(d, 'agents').code, 0); const one = md('AGENTS.md'); assert.ok(one.startsWith('# Mine\r\n\r\nKeep this.\r\n\r\n<!--')); assert.ok(!/[^\r]\n/.test(one)); assert.equal(run(d, 'agents').code, 0); assert.equal(md('AGENTS.md'), one, 'a second run changes nothing');
+  const own = path.join(d, 'brain/tool/brain.mjs'), r = spawnSync(process.execPath, [own, 'build'], { cwd: d, encoding: 'utf8' }); assert.equal(r.status, 0, r.stderr); assert.match(r.stdout, /2 notes, 1 code files/); assert.equal(spawnSync(process.execPath, [own, 'agents'], { cwd: d }).status, 0);
+  fs.writeFileSync(path.join(d, 'AGENTS.md'), one.replace('## Project brain', '## Old') + 'After.'); run(d, 'agents'); assert.equal(md('AGENTS.md'), one + 'After.');
+  assert.equal(run(d, 'agents', 'gemini').code, 0); assert.match(md('GEMINI.md'), /^<!-- sandesk-brain/); assert.equal(run(d, 'agents', 'other').code, 1);
+  fs.writeFileSync(path.join(d, 'AGENTS.md'), 'x <!-- sandesk-brain: start --> y'); assert.equal(run(d, 'agents').code, 1); assert.equal(md('AGENTS.md'), 'x <!-- sandesk-brain: start --> y');
+});
+test('the version is the same everywhere', () => { const v = f => JSON.parse(fs.readFileSync(new URL(f, import.meta.url), 'utf8')).version; assert.equal(v('../package.json'), v('../.claude-plugin/plugin.json')); });
 test('a note gets old when its code changes', () => {
   const d = make({ 'brain/brain.json': CONF, 'src/pay.js': 'export const pay = 1', 'brain/Pay.md': '# Pay\n`src/pay.js` [[Two]]', 'brain/Two.md': '[[Pay]] `src/pay.js`' }), old = () => json(d, 'check').older.map(o => o[0]).sort(); run(d, 'build'); assert.deepEqual(old(), []);
   fs.writeFileSync(path.join(d, 'src/pay.js'), 'export const pay = 1\r\n'.trim()); assert.deepEqual(old(), []); fs.writeFileSync(path.join(d, 'src/pay.js'), 'export const pay = 2'); assert.deepEqual(old(), ['Pay', 'Two']); run(d, 'build'); assert.deepEqual(old(), ['Pay', 'Two'], 'build alone does not hide it');
