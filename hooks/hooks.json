@@ -1,0 +1,11 @@
+{
+  "description": "Says that the project has a brain, when it has one. It prints numbers only and changes nothing.",
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup|clear|compact",
+        "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/brain.mjs\" hello", "timeout": 10 }]
+      }
+    ]
+  }
+}

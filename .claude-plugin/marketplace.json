@@ -1,0 +1,12 @@
+{
+  "name": "sandesk",
+  "owner": { "name": "crisander23" },
+  "metadata": { "description": "Plugins by Sandesk" },
+  "plugins": [
+    {
+      "name": "sandesk-brain",
+      "source": "./",
+      "description": "A project brain for agents: linked notes, a map of which code file uses which, and a graph you can click."
+    }
+  ]
+}

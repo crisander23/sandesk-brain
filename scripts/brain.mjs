@@ -1,0 +1,107 @@
+#!/usr/bin/env node
+// Sandesk Brain: linked notes and a map of the code, for agents. Run "brain.mjs help".
+import fs from 'node:fs'; import path from 'node:path'; import { createHash } from 'node:crypto'; import { fileURLToPath } from 'node:url';
+import { scan, slash } from './scan.mjs';
+
+const HELP = `Sandesk Brain
+
+  init              Make a brain folder in this project
+  build             Check the notes and make brain/graph.html
+  find <words>      Search the notes and the code
+  show <name>       One note or code file, and everything it connects to
+  impact <file>     What may break when this file changes
+  path <a> <b>      How two things are connected
+  check             Broken links, lonely notes, and notes older than their code
+  ok <note>|--all   Say that a note is still right after its code changed
+
+  --root <folder>   Use the brain of another folder    --json   Answer as JSON`;
+const args = process.argv.slice(2), take = k => { const i = args.indexOf(k); return i < 0 ? undefined : args.splice(i, 2)[1]; }, flag = k => { const i = args.indexOf(k); return i >= 0 && !!args.splice(i, 1); };
+const JSONOUT = flag('--json'), ALL = flag('--all'), START = path.resolve(take('--root') ?? process.cwd()), [cmd = 'help', ...rest] = args, q = rest.join(' ').trim();
+const die = m => { console.error(m); process.exit(1); }, out = (o, t) => console.log(JSONOUT ? JSON.stringify(o, null, 1) : t), read = f => fs.readFileSync(f, 'utf8').replaceAll('\r', ''), sha = t => createHash('sha256').update(t).digest('hex').slice(0, 12), low = s => s.toLowerCase();
+
+export function findRoot(d) { for (;;) { if (fs.existsSync(path.join(d, 'brain', 'brain.json'))) return d; const up = path.dirname(d); if (up == d) return null; d = up; } }
+
+const FIRST = {
+  'Start Here.md': `# Start Here\n\nWhat this project is, in two or three sentences.\n\n## Read next\n\n- [[How we work]]\n`,
+  'Rules/How we work.md': `# How we work\n\nHow to run, test and release this project, and what the owner always wants.\n\n- Start: [[Start Here]]\n`,
+};
+function init() {
+  const b = path.join(START, 'brain'); if (fs.existsSync(path.join(b, 'brain.json'))) return die('This project already has a brain. Use "build" to refresh it.');
+  if (fs.existsSync(b) && fs.readdirSync(b).length) return die('There is already a folder named "brain" with files in it. Nothing was changed.');
+  for (const d of ['Rules', 'Features', 'Decisions']) fs.mkdirSync(path.join(b, d), { recursive: true });
+  fs.writeFileSync(path.join(b, 'brain.json'), JSON.stringify({ name: path.basename(START), code: ['.'], ignore: [] }, null, 2) + '\n'); fs.writeFileSync(path.join(b, '.gitignore'), 'graph.html\n');
+  for (const [f, t] of Object.entries(FIRST)) fs.writeFileSync(path.join(b, f), t);
+  console.log(`Made ${slash(b)}\nNow write the notes, then run "build".`);
+}
+
+// ---------- Reading ----------
+function load() {
+  const root = findRoot(START); if (!root) die('No brain here yet. Run "init" in the main folder of the project.');
+  const dir = path.join(root, 'brain'); let conf; try { conf = JSON.parse(read(path.join(dir, 'brain.json'))); } catch (e) { die(`brain/brain.json cannot be read: ${e.message}`); }
+  const notes = [], walk = d => { for (const e of fs.readdirSync(path.join(dir, d), { withFileTypes: true })) { const f = d ? `${d}/${e.name}` : e.name; if (e.isDirectory()) { if (!e.name.startsWith('.')) walk(f); } else if (e.isFile() && /\.md$/i.test(e.name)) notes.push({ id: 'n:' + f, kind: 'note', name: e.name.slice(0, -3), group: d.split('/')[0] || 'Start', file: f, text: read(path.join(dir, f)).trim(), links: new Map() }); } }; walk('');
+  const code = [], roots = [conf.code ?? '.'].flat();
+  for (const c of roots) { const base = path.resolve(root, c); if (!fs.existsSync(base)) { console.error(`Folder not found, skipped: ${c}`); continue; } const pre = c == '.' || roots.length == 1 ? '' : slash(path.normalize(c)).replace(/\/$/, '') + '/', skip = [...(conf.ignore ?? []).map(i => slash(i).replace(/^\.\//, '').replace(/\/$/, '')), slash(path.relative(base, dir))]; for (const f of scan(base, skip).values()) code.push({ id: 'c:' + pre + f.file, kind: 'code', name: pre + f.file, group: 'Code', file: pre + f.file, about: f.about, names: f.names, lines: f.lines, text: f.text, hash: sha(f.text), links: new Map([...f.uses].map(([k, v]) => ['c:' + pre + k, v])) }); }
+  const all = new Map([...notes, ...code].map(n => [n.id, n])), byName = new Map(), twice = [], lost = [], gone = [];
+  for (const n of notes) { const k = low(n.name); if (byName.has(k)) twice.push([byName.get(k).file, n.file]); else byName.set(k, n); }
+  const byFile = new Map(code.map(c => [low(c.file), c]));
+  for (const n of notes) {
+    const t = n.text.replace(/^```[\s\S]*?^```/gm, '');
+    for (const m of t.replace(/`[^`\n]*`/g, '').matchAll(/!?\[\[([^\]|#\n]*)(?:#[^\]|\n]*)?(?:\|[^\]\n]*)?\]\]/g)) { const w = m[1].trim(); if (!w) continue; const to = byName.get(low(w.split('/').pop().replace(/\.md$/i, ''))) ?? byFile.get(low(w)); if (!to) lost.push([n.name, w]); else if (to != n) n.links.set(to.id, []); }
+    for (const m of t.matchAll(/`([^`\s]+\/[^`\s]+|[^`\s/]+\.\w+)`/g)) { const w = slash(m[1]).replace(/^\.\//, '').replace(/:\d+(-\d+)?$/, ''), c = byFile.get(low(w)); if (c) n.links.set(c.id, []); else if (/\.(m?[jt]sx?|c[jt]s|py|vue|svelte)$/i.test(w) && w.includes('/')) gone.push([n.name, w]); }
+  }
+  const back = new Map([...all.keys()].map(k => [k, new Set()])); for (const n of all.values()) for (const k of n.links.keys()) back.get(k)?.add(n.id);
+  return { root, dir, conf, notes, code, all, back, twice, lost, gone };
+}
+
+function pick(B, w) { // the exact name first, then the end of a path, then a part of a name
+  if (!w) die('Which one? Give a name.'); const k = low(slash(w)).replace(/^\.\//, ''), l = [...B.all.values()], n = l.filter(x => low(x.name) == k || low(x.file) == k || low(x.file) == 'brain/' + k); if (n.length) return n[0];
+  const end = l.filter(x => low(x.file).endsWith('/' + k) || low(x.file).replace(/\.\w+$/, '').endsWith('/' + k) || low(x.file).replace(/\.\w+$/, '') == k), some = end.length ? end : l.filter(x => low(x.name).includes(k));
+  if (some.length == 1) return some[0]; die(some.length ? `More than one matches "${w}":\n${some.slice(0, 15).map(x => '  ' + label(x)).join('\n')}` : `Nothing is named "${w}". Try: find ${w}`);
+}
+const label = n => n.kind == 'note' ? `${n.name} (note, ${n.group})` : n.file, line = n => (n.kind == 'note' ? (n.text.replace(/^#.*\n+/, '').split('\n').find(x => x.trim() && !/^[#\-|`]/.test(x)) ?? '') : n.about).slice(0, 150);
+const mini = n => ({ kind: n.kind, name: n.name, file: n.kind == 'note' ? 'brain/' + n.file : n.file, about: line(n) }), row = n => `- ${label(n)}${line(n) ? ': ' + line(n) : ''}`;
+
+// ---------- Is a note older than its code? The state file remembers the code as it was when the note was last written ----------
+const stateFile = B => path.join(B.dir, 'state.json');
+function state(B) { try { return JSON.parse(read(stateFile(B))); } catch { return {}; } }
+const codeOf = (B, n) => Object.fromEntries([...n.links.keys()].filter(k => k.startsWith('c:')).sort().map(k => [k.slice(2), B.all.get(k).hash]));
+function freshen(B, yes = () => false) { const old = state(B), now = {}; for (const n of [...B.notes].sort((a, b) => a.file < b.file ? -1 : 1)) { const o = old[n.file], h = sha(n.text); now[n.file] = !o || o.note != h || yes(n) ? { note: h, code: codeOf(B, n) } : o; } const t = JSON.stringify(now, null, 1) + '\n'; if (!fs.existsSync(stateFile(B)) || read(stateFile(B)) != t) fs.writeFileSync(stateFile(B), t); return now; }
+function older(B) { const s = state(B), r = []; for (const n of B.notes) { const o = s[n.file]; if (!o || o.note != sha(n.text)) continue; const now = codeOf(B, n), ch = Object.keys(o.code).filter(f => now[f] != o.code[f]); if (ch.length) r.push([n.name, ch]); } return r; }
+function problems(B) { const lonely = B.notes.filter(n => !B.back.get(n.id).size && !n.links.size).map(n => n.name); return { lost: B.lost, gone: B.gone, twice: B.twice, older: older(B), lonely }; }
+const say = p => [...p.lost.map(([a, b]) => `Broken link: "${a}" points to [[${b}]], which does not exist`), ...p.gone.map(([a, b]) => `Missing file: "${a}" names \`${b}\`, which does not exist`), ...p.twice.map(([a, b]) => `Same name twice: ${a} and ${b}`), ...p.older.map(([a, l]) => `Read again: "${a}" is older than ${l.slice(0, 4).join(', ')}${l.length > 4 ? ` and ${l.length - 4} more` : ''}`), ...p.lonely.map(a => `Lonely note: "${a}" has no links`)];
+
+// ---------- Commands ----------
+const DO = {
+  help: () => console.log(HELP), init,
+  build() {
+    const B = load(); freshen(B); const deg = n => n.links.size + B.back.get(n.id).size, shown = [...B.code].sort((a, b) => deg(b) - deg(a)).slice(0, 400), keep = new Set([...B.notes, ...shown].map(n => n.id)), ids = [...keep], at = new Map(ids.map((k, i) => [k, i])), links = new Set();
+    for (const k of ids) for (const t of B.all.get(k).links.keys()) if (keep.has(t)) { const a = at.get(k), b = at.get(t); links.add(Math.min(a, b) + ',' + Math.max(a, b)); }
+    const data = { name: String(B.conf.name ?? path.basename(B.root)), hidden: B.code.length - shown.length, nodes: ids.map(k => { const n = B.all.get(k); return { n: n.name, g: n.group, code: n.kind == 'code', t: n.kind == 'note' ? n.text : [n.about, `${n.lines} lines.`, n.names.length ? `Has: ${n.names.slice(0, 24).join(', ')}${n.names.length > 24 ? ` and ${n.names.length - 24} more` : ''}` : ''].filter(Boolean).join('\n\n') }; }), links: [...links].map(l => l.split(',').map(Number)) };
+    const page = read(fileURLToPath(new URL('./graph.html', import.meta.url))).replace('/*DATA*/null', () => JSON.stringify(data).replaceAll('<', '\\u003c')); fs.writeFileSync(path.join(B.dir, 'graph.html'), page);
+    const p = say(problems(B)), t = `${B.notes.length} notes, ${B.code.length} code files, ${links.size} connections. Graph: ${slash(path.join(B.dir, 'graph.html'))}`; out({ notes: B.notes.length, code: B.code.length, links: links.size, problems: p }, [t, ...p].join('\n'));
+  },
+  find() {
+    if (!q) die('What should I look for?'); const B = load(), w = [...new Set(low(q).match(/[\p{L}\p{N}_$]+/gu) ?? [])]; if (!w.length) die('What should I look for?');
+    const count = (t, x) => { let i = -1, c = 0; while (c < 5 && (i = t.indexOf(x, i + 1)) >= 0) c++; return c; };
+    const hits = [...B.all.values()].map(n => { const name = low(n.name), names = n.names ? low(n.names.join(' ')) : '', about = low(n.about ?? ''), text = low(n.text); let s = 0, got = 0; for (const x of w) { const v = (name == x ? 30 : name.includes(x) ? 14 : 0) + (names.includes(x) ? 8 : 0) + (about.includes(x) ? 6 : 0) + count(text, x) * (n.kind == 'note' ? 2 : .6); if (v) got++; s += v; } return [n, s * (got / w.length) ** 2 * (n.kind == 'note' ? 1.4 : 1)]; }).filter(h => h[1] > 0).sort((a, b) => b[1] - a[1]).slice(0, 12).map(h => h[0]);
+    out(hits.map(mini), hits.length ? hits.map(row).join('\n') : `Nothing about "${q}".`);
+  },
+  show() {
+    const B = load(), n = pick(B, q), to = [...n.links].map(([k, w]) => [B.all.get(k), w]), from = [...B.back.get(n.id)].map(k => B.all.get(k)), by = from.filter(x => x.kind == 'code'), notes = from.filter(x => x.kind == 'note' && !n.links.has(x.id)), cut = (l, f) => l.slice(0, 25).map(f).join('\n') + (l.length > 25 ? `\n- and ${l.length - 25} more` : '');
+    out({ ...mini(n), text: n.kind == 'note' ? n.text : undefined, has: n.names, links: to.map(([x, w]) => ({ ...mini(x), names: w })), usedBy: by.map(mini), notes: notes.map(mini) }, [n.kind == 'note' ? `brain/${n.file}\n\n${n.text}` : `${n.file}, ${n.lines} lines${n.about ? '\n' + n.about : ''}${n.names.length ? `\nHas: ${n.names.slice(0, 40).join(', ')}` : ''}`, to.length && `Links to:\n${cut(to, ([x, w]) => row(x) + (w.length ? ` [${w.slice(0, 6).join(', ')}]` : ''))}`, by.length && `Used by:\n${cut(by, row)}`, notes.length && `Notes about it:\n${cut(notes, row)}`].filter(Boolean).join('\n\n'));
+  },
+  impact() {
+    const B = load(), n = pick(B, q); if (n.kind != 'code') die('"impact" needs a code file.'); const far = new Map([[n.id, 0]]), line1 = [n.id]; for (const k of line1) for (const u of B.back.get(k)) if (u.startsWith('c:') && !far.has(u)) { far.set(u, far.get(k) + 1); line1.push(u); }
+    const near = line1.filter(k => far.get(k) == 1), more = line1.filter(k => far.get(k) > 1), about = B.notes.filter(x => [n.id, ...near].some(k => x.links.has(k))), names = l => l.map(k => k.slice(2));
+    out({ file: n.file, direct: names(near), farther: names(more), notes: about.map(mini) }, [`${n.file} changes:`, near.length ? `Uses it directly (${near.length}):\n${near.slice(0, 40).map(k => `- ${k.slice(2)}${B.all.get(k).links.get(n.id)?.length ? ` [${B.all.get(k).links.get(n.id).slice(0, 6).join(', ')}]` : ''}`).join('\n')}${near.length > 40 ? `\n- and ${near.length - 40} more` : ''}` : 'No other code file uses it directly, as far as I can see.', more.length && `Farther away (${more.length}): ${names(more).slice(0, 25).join(', ')}${more.length > 25 ? ', ...' : ''}`, about.length && `Notes to read:\n${about.slice(0, 20).map(row).join('\n')}`].filter(Boolean).join('\n\n'));
+  },
+  path() {
+    if (rest.length != 2) die('Give two names. Put a name with spaces in quotes.'); const B = load(), a = pick(B, rest[0]), b = pick(B, rest[1]), from = new Map([[a.id, null]]), l = [a.id]; for (const k of l) { if (k == b.id) break; for (const u of [...B.all.get(k).links.keys(), ...B.back.get(k)]) if (!from.has(u)) { from.set(u, k); l.push(u); } }
+    if (!from.has(b.id)) return out([], 'They are not connected.'); const r = []; for (let k = b.id; k; k = from.get(k)) r.unshift(B.all.get(k)); out(r.map(mini), r.map(label).join('\n  -> '));
+  },
+  check() { const p = problems(load()), t = say(p); out(p, t.length ? t.join('\n') : 'The brain is healthy.'); if (t.length) process.exitCode = 2; },
+  ok() { const B = load(); if (!q && !ALL) die('Which note? Or use --all.'); const n = ALL ? null : pick(B, q); if (n && n.kind != 'note') die('"ok" needs a note.'); freshen(B, x => ALL || x == n); console.log(ALL ? 'All notes are marked as right.' : `Marked as right: ${n.name}`); },
+  // For the start of a session: only numbers, never words from the project, so a strange project cannot give orders here
+  hello() { const root = findRoot(START); if (!root) return; let n = 0; const walk = d => { for (const e of fs.readdirSync(d, { withFileTypes: true })) if (e.isDirectory()) { if (!e.name.startsWith('.')) walk(path.join(d, e.name)); } else if (/\.md$/i.test(e.name)) n++; }; walk(path.join(root, 'brain')); console.log(`This project has a Sandesk Brain: ${n} linked notes in the brain folder, and a map of the code. Before larger work, use the sandesk-brain:brain skill to look things up. After a change, update the notes it touches.`); },
+};
+if (!Object.hasOwn(DO, cmd)) die(`Unknown command "${cmd}".\n\n${HELP}`); DO[cmd]();
