@@ -26,6 +26,13 @@ test('notes: links, broken links, lonely notes and same names', () => {
   const p = json(d, 'check'); assert.deepEqual(p.lost, [['B', 'Nowhere']]); assert.deepEqual(p.gone, [['B', 'src/gone.js']]); assert.equal(p.twice.length, 1); assert.deepEqual(p.lonely, ['Alone']); assert.equal(run(d, 'check').code, 2);
   assert.deepEqual(json(d, 'impact', 'pay.js').notes.map(n => n.name), ['A']); assert.deepEqual(json(d, 'path', 'src/pay.js', 'B').map(n => n.name), ['src/pay.js', 'A', 'B']); assert.equal(json(d, 'find', 'other')[0].name, 'A');
 });
+test('the summary of a note is its first real sentence', () => {
+  const say = '`src/pay.js` takes the money.', end = '\n\nSee [[Other]].', notes = {
+    Code: '# Pay\n\n' + say, Front: '---\ntitle: Pay\ntags: [a]\n---\n\n# Pay\n\n' + say, Fence: '# Pay\n```js\nconst no = 1\n```\n' + say, Tilde: '~~~\nno\n~~~\n' + say, Lists: '# Pay\n- no\n* no\n1. no\n  - no\n\n| no | no |\n|---|---|\n\n---\n\n## More\n' + say };
+  const d = make({ 'brain/brain.json': CONF, 'src/pay.js': 'export const pay = 1', 'brain/Other.md': '# Other\n**Bold** words stay.', ...Object.fromEntries(Object.entries(notes).map(([k, t]) => ['brain/' + k + '.md', t + end])) });
+  for (const k of Object.keys(notes)) assert.equal(json(d, 'show', k).about, say, k); assert.equal(json(d, 'show', 'Other').about, '**Bold** words stay.');
+  const i = json(d, 'impact', 'src/pay.js').notes; assert.equal(i.length, 5); assert.ok(i.every(n => n.about == say)); assert.ok(run(d, 'find', 'money').out.includes('- Code (note, Start): ' + say));
+});
 test('a note gets old when its code changes', () => {
   const d = make({ 'brain/brain.json': CONF, 'src/pay.js': 'export const pay = 1', 'brain/Pay.md': '# Pay\n`src/pay.js` [[Two]]', 'brain/Two.md': '[[Pay]] `src/pay.js`' }), old = () => json(d, 'check').older.map(o => o[0]).sort(); run(d, 'build'); assert.deepEqual(old(), []);
   fs.writeFileSync(path.join(d, 'src/pay.js'), 'export const pay = 1\r\n'.trim()); assert.deepEqual(old(), []); fs.writeFileSync(path.join(d, 'src/pay.js'), 'export const pay = 2'); assert.deepEqual(old(), ['Pay', 'Two']); run(d, 'build'); assert.deepEqual(old(), ['Pay', 'Two'], 'build alone does not hide it');

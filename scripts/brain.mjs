@@ -58,7 +58,9 @@ function pick(B, w) { // the exact name first, then the end of a path, then a pa
   const end = l.filter(x => low(x.file).endsWith('/' + k) || low(x.file).replace(/\.\w+$/, '').endsWith('/' + k) || low(x.file).replace(/\.\w+$/, '') == k), some = end.length ? end : l.filter(x => low(x.name).includes(k));
   if (some.length == 1) return some[0]; die(some.length ? `More than one matches "${w}":\n${some.slice(0, 15).map(x => '  ' + label(x)).join('\n')}` : `Nothing is named "${w}". Try: find ${w}`);
 }
-const label = n => n.kind == 'note' ? `${n.name} (note, ${n.group})` : n.file, line = n => (n.kind == 'note' ? (n.text.replace(/^#.*\n+/, '').split('\n').find(x => x.trim() && !/^[#\-|`]/.test(x)) ?? '') : n.about).slice(0, 150);
+// The first real sentence of a note: not the frontmatter, code blocks, headings, tables, lists or lines like ---
+const first = t => t.replace(/^---[ \t]*\n(?:[\s\S]*?\n)?---[ \t]*(?:\n|$)/, '').replace(/^[ \t]*(`{3,}|~{3,})[^`\n]*\n(?:[\s\S]*?^[ \t]*\1[`~]*[ \t]*$|[\s\S]*)/gm, '').split('\n').map(x => x.trim()).find(x => x && !/^(#|\||[-*+]\s|\d+[.)]\s|([-*_])(\s*\2){2,}$)/.test(x)) ?? '';
+const label = n => n.kind == 'note' ? `${n.name} (note, ${n.group})` : n.file, line = n => (n.kind == 'note' ? first(n.text) : n.about).slice(0, 150);
 const mini = n => ({ kind: n.kind, name: n.name, file: n.kind == 'note' ? 'brain/' + n.file : n.file, about: line(n) }), row = n => `- ${label(n)}${line(n) ? ': ' + line(n) : ''}`;
 
 // ---------- Is a note older than its code? The state file remembers the code as it was when the note was last written ----------
