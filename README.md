@@ -1,45 +1,114 @@
 # Sandesk Brain
 
-A project brain for coding agents. It works with any AI agent that can run commands, and it is also a [Claude Code](https://code.claude.com) plugin. It gives the agent two things it loses between sessions:
+**Your AI agent forgets your project after every session. Give it a brain.**
 
-- **Linked notes** for what the code cannot say: rules, features, decisions and why. They are normal Markdown files with `[[links]]`, so Obsidian can open them too.
-- **A code map** of which file uses which. It is read from the real files each time, so it does not get old.
+Sandesk Brain remembers your rules, features and decisions, and knows which code file uses which. Your agent looks things up before it changes your code, and it can warn you about what may break.
 
-Everything stays on your computer. The tool has no other packages, uses no internet once it is installed, and needs no account.
+![The graph of a small coffee shop project. The Payments note is open, and lines go to the notes and the code file it connects to.](docs/graph.png)
+
+- **Free and open source**, with no account
+- **Private:** your notes and code are read on your own computer, and nothing is uploaded by this tool
+- **Works with many agents:** Claude Code, and others that can run commands, such as Codex, Cursor, GitHub Copilot and Gemini CLI
 
 ## Install
 
-You need [Node.js](https://nodejs.org) 20 or newer.
+You need [Node.js](https://nodejs.org) 20 or newer. Pick your agent:
 
 ### Claude Code
 
+**1.** Type these two lines in Claude Code, one at a time:
+
 ```
 /plugin marketplace add crisander23/sandesk-brain
+```
+
+```
 /plugin install sandesk-brain@sandesk
 ```
 
-Then open a project and say **"make a brain for this project"**. After that, the agent looks things up before larger work and updates the notes after a change.
+**2.** Start a new session in your project and say:
 
-### Codex, Cursor, GitHub Copilot, Gemini CLI and other agents
+> Make a brain for this project
 
-You also need [Git](https://git-scm.com). In the main folder of your project, run:
+That's it. Your agent reads the project and writes the first notes.
+
+### Codex, Cursor, GitHub Copilot and others
+
+You also need [Git](https://git-scm.com).
+
+**1.** Open a terminal in the main folder of your project and run:
 
 ```
 npx -y github:crisander23/sandesk-brain init
+```
+
+```
 npx -y github:crisander23/sandesk-brain agents
 ```
 
-Then ask your agent: **"Read AGENTS.md, then write the notes of the project brain."**
+**2.** Tell your agent:
 
-`agents` puts a copy of the tool in `brain/tool`, so it works without internet from then on. It also adds a short part to `AGENTS.md`, a file that many agents read by themselves. The rest of that file stays as it is. Gemini CLI reads `GEMINI.md`, so use `agents gemini` for it. If your agent reads neither, tell it to read `AGENTS.md`.
+> Read AGENTS.md, then write the notes of the project brain
 
-After an update of Sandesk Brain, run `agents` again.
+### Gemini CLI
 
-## What the agent can ask
+Do the same, but use `agents gemini` in the second line, and say "Read GEMINI.md" to your agent.
+
+## See it work
+
+You want to change the payment code. The agent asks the brain first:
+
+```text
+> impact src/payments.js
+
+Reasons in this file (1):
+- line 4: the bank sends the same payment twice when it is slow, so we check the number first.
+
+Uses it directly (2):
+- src/orders.js (sure)
+- src/pages/checkout.js (sure)
+
+Farther away (2): src/pages/kitchen.js (sure), src/server.js (sure)
+
+Notes to read:
+- Orders (note, Features): An order is saved before it is paid, so nothing gets lost.
+- Payments (note, Features): The bank can send the same payment twice, so we check the number first.
+```
+
+Now it knows why the strange check is there, and which pages to test after the change.
+
+## What you can say to your agent
+
+- "What does the brain say about payments?"
+- "What may break if I change this file?"
+- "Remember that we only use one bank, and why."
+- "Check the brain and fix old notes."
+- "Build the graph." Then open `brain/graph.html` in your browser and click around.
+
+## How it works
+
+1. **Notes** hold what the code cannot say: rules, features, decisions and why. They are normal Markdown files with `[[links]]`, so Obsidian can open them too.
+2. **The code map** shows which file uses which. It is read from your real files each time, so it does not get old.
+3. **Old notes get noticed.** When a note names a file in backticks, such as `src/pay.js`, the two are connected. If the file changes later, `check` says that the note must be read again.
+
+### Reasons in the code
+
+Start a comment with `WHY:` to keep a reason next to the code it explains:
+
+```js
+// WHY: the bank sends the same payment twice when it is slow,
+// so we check the number first. See [[Payments]].
+```
+
+The brain can search these reasons and shows them before a change. `[[Payments]]` connects the file to that note. It also works in Python with `# WHY:`, and in `/* */` and `<!-- -->` comments.
+
+## Commands
+
+Your agent runs these for you. You can also run them yourself.
 
 | Command | Answer |
 |---|---|
-| `find <words>` | Notes and code files about a topic |
+| `find <words>` | Notes, code files and reasons about a topic |
 | `show <name>` | One note or file, and everything it connects to |
 | `impact <file>` | What may break when this file changes, and which notes to read |
 | `path <a> <b>` | How two things are connected |
@@ -49,13 +118,21 @@ After an update of Sandesk Brain, run `agents` again.
 | `init` | Make a brain in a new project |
 | `agents` | Let any AI agent use this brain |
 
-You can run them yourself, and so can any other agent that can use a terminal:
+After you run `agents`, your project has its own copy of the tool:
 
 ```
-node scripts/brain.mjs find payment --root ../my-project
+node brain/tool/brain.mjs find payment
 ```
 
-## What it adds to a project
+## Update
+
+- **Claude Code:** run `claude plugin marketplace update sandesk`, then `claude plugin update sandesk-brain@sandesk` in a terminal, and restart Claude Code.
+- **Other agents:** run the `agents` line from the install again.
+
+## Good to know
+
+<details>
+<summary>What it adds to your project</summary>
 
 ```
 brain/
@@ -67,28 +144,29 @@ brain/
   tool/           a copy of the tool, only if you ran "agents"
 ```
 
-When a note names a file in backticks, such as `src/pay.js`, the two are connected. If that file changes later, `check` says that the note must be read again.
+`agents` also adds a short part to `AGENTS.md` or `GEMINI.md`. The rest of that file stays as it is.
 
-## Reasons in the code
+</details>
 
-Start a comment with `WHY:` to keep a reason next to the code it explains:
-
-```js
-// WHY: the bank sends the same payment twice when it is slow,
-// so we check the number first. See [[Payments]].
-```
-
-`find` searches these reasons, `show` and `impact` list them with their line numbers, and `[[Payments]]` connects the file to that note. It also works in Python with `# WHY:`, and in `/* */` and `<!-- -->` comments.
-
-## Good to know
+<details>
+<summary>What it can and cannot see</summary>
 
 - The code map reads JavaScript, TypeScript, Vue, Svelte and Python. Other languages can still have notes.
+- `(sure)` means one file imports the other. `(guess)` means they are old scripts without imports that only share a name, so look at the file first. In the graph, guesses are dashed lines.
 - It reads imports with simple patterns, not a full compiler. It can miss a connection that is only made while the program runs.
-- Each connection between code files has a label. `(sure)` means one file imports the other. `(guess)` means they are old scripts without imports that only share a name, so look at the file first. In the graph, guesses are dashed lines.
 - The first run on a big project can take some seconds, because it reads every code file.
 - The graph shows the 400 most connected code files. The commands use all of them.
-- At the start of a session, the plugin prints one line if the project has a brain. That line has only numbers, never text from the project.
+
+</details>
+
+<details>
+<summary>Privacy and safety</summary>
+
+- The tool has no other packages and uses no internet once it is installed. Your AI agent is separate: what it reads from the brain goes to its own AI service, like the rest of your code.
 - Do not write passwords or keys in the notes. They are saved with your project.
+- In Claude Code, the plugin prints one line at the start of a session if the project has a brain. That line has only numbers, never text from the project.
+
+</details>
 
 ## Test
 
