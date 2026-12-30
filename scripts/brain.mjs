@@ -2,7 +2,7 @@
 // Sandesk Brain: linked notes and a map of the code, for agents. Run "brain.mjs help".
 // MIT License, Copyright (c) 2026 crisander23. Full text: https://github.com/crisander23/sandesk-brain/blob/main/LICENSE
 import fs from 'node:fs'; import path from 'node:path'; import { createHash } from 'node:crypto'; import { fileURLToPath } from 'node:url';
-import { scan, slash } from './scan.mjs';
+import { scan, slash } from './scan.mjs'; import { calls } from './calls.mjs';
 
 const HELP = `Sandesk Brain
 
@@ -11,6 +11,7 @@ const HELP = `Sandesk Brain
   find <words>      Search the notes and the code
   show <name>       One note or code file, and everything it connects to
   impact <file>     What may break when this file changes
+  impact <function> Which functions use it. If two files have it: impact file#function
   path <a> <b>      How two things are connected
   check             Broken links, lonely notes, and notes older than their code
   ok <note>|--all   Say that a note is still right after its code changed
@@ -44,7 +45,7 @@ This project has a brain: linked notes in the \`brain\` folder (rules, features,
 
 - \`node brain/tool/brain.mjs find <words>\`: search notes and code. Start here before larger work.
 - \`node brain/tool/brain.mjs show <name>\`: one note or file, and everything it connects to.
-- \`node brain/tool/brain.mjs impact <file>\`: what may break, and which notes to read, before you change a shared file.
+- \`node brain/tool/brain.mjs impact <file>\`: what may break, and which notes to read, before you change a shared file. With a function name, or \`file#function\`: which functions use it.
 - \`node brain/tool/brain.mjs check\`: broken links, and notes that are older than their code.
 - \`node brain/tool/brain.mjs ok <note>\`: the note is still right after its code changed.
 - \`node brain/tool/brain.mjs build\`: save the state and make the graph.
@@ -58,7 +59,7 @@ function agents() {
   const root = findRoot(START); if (!root) return die('No brain here yet. Run "init" in the main folder of the project.'); if (q && low(q) != 'gemini') return die('Use "agents", or "agents gemini" for Gemini CLI.');
   const name = q ? 'GEMINI.md' : 'AGENTS.md', file = path.join(root, name), old = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '', [a, b] = MARK.map(m => old.indexOf(m)), nl = old.includes('\r\n') ? '\r\n' : '\n', part = [MARK[0], GUIDE, MARK[1]].join('\n').replaceAll('\n', nl);
   if ((a < 0) != (b < 0) || b < a) return die(`The Sandesk Brain part in ${name} is damaged: one of its two marker lines is missing. Nothing was changed.`);
-  const from = path.dirname(fileURLToPath(import.meta.url)), to = path.join(root, 'brain', 'tool'); if (path.resolve(from) != path.resolve(to)) { fs.mkdirSync(to, { recursive: true }); for (const f of ['brain.mjs', 'scan.mjs', 'graph.html']) fs.copyFileSync(path.join(from, f), path.join(to, f)); }
+  const from = path.dirname(fileURLToPath(import.meta.url)), to = path.join(root, 'brain', 'tool'); if (path.resolve(from) != path.resolve(to)) { fs.mkdirSync(to, { recursive: true }); for (const f of ['brain.mjs', 'scan.mjs', 'calls.mjs', 'graph.html']) fs.copyFileSync(path.join(from, f), path.join(to, f)); }
   fs.writeFileSync(file, a < 0 ? (old.trim() ? old.trimEnd() + nl + nl : '') + part + nl : old.slice(0, a) + part + old.slice(b + MARK[1].length));
   console.log(`${name} now tells AI agents how to use the brain, and the tool is in brain/tool. Run this again after an update of Sandesk Brain.`);
 }
@@ -68,21 +69,31 @@ function load() {
   const root = findRoot(START); if (!root) die('No brain here yet. Run "init" in the main folder of the project.');
   const dir = path.join(root, 'brain'); let conf; try { conf = JSON.parse(read(path.join(dir, 'brain.json'))); } catch (e) { die(`brain/brain.json cannot be read: ${e.message}`); }
   const notes = [], walk = d => { for (const e of fs.readdirSync(path.join(dir, d), { withFileTypes: true })) { const f = d ? `${d}/${e.name}` : e.name; if (e.isDirectory()) { if (!e.name.startsWith('.')) walk(f); } else if (e.isFile() && /\.md$/i.test(e.name)) notes.push({ id: 'n:' + f, kind: 'note', name: e.name.slice(0, -3), group: d.split('/')[0] || 'Start', file: f, text: read(path.join(dir, f)).trim(), links: new Map() }); } }; walk('');
-  const code = [], roots = [conf.code ?? '.'].flat();
-  for (const c of roots) { const base = path.resolve(root, c); if (!fs.existsSync(base)) { console.error(`Folder not found, skipped: ${c}`); continue; } const pre = c == '.' || roots.length == 1 ? '' : slash(path.normalize(c)).replace(/\/$/, '') + '/', skip = [...(conf.ignore ?? []).map(i => slash(i).replace(/^\.\//, '').replace(/\/$/, '')), slash(path.relative(base, dir))]; for (const f of scan(base, skip).values()) code.push({ id: 'c:' + pre + f.file, kind: 'code', name: pre + f.file, group: 'Code', file: pre + f.file, about: f.about, names: f.names, guess: f.guess, why: f.why, lines: f.lines, text: f.text, hash: sha(f.text), links: new Map([...f.uses].map(([k, v]) => ['c:' + pre + k, v])) }); }
+  const code = [], scans = [], roots = [conf.code ?? '.'].flat();
+  for (const c of roots) { const base = path.resolve(root, c); if (!fs.existsSync(base)) { console.error(`Folder not found, skipped: ${c}`); continue; } const pre = c == '.' || roots.length == 1 ? '' : slash(path.normalize(c)).replace(/\/$/, '') + '/', skip = [...(conf.ignore ?? []).map(i => slash(i).replace(/^\.\//, '').replace(/\/$/, '')), slash(path.relative(base, dir))]; const found = scan(base, skip); scans.push([pre, found]); for (const f of found.values()) code.push({ id: 'c:' + pre + f.file, kind: 'code', name: pre + f.file, group: 'Code', file: pre + f.file, about: f.about, names: f.names, guess: f.guess, why: f.why, lines: f.lines, text: f.text, hash: sha(f.text), links: new Map([...f.uses].map(([k, v]) => ['c:' + pre + k, v])) }); }
   const all = new Map([...notes, ...code].map(n => [n.id, n])), byName = new Map(), twice = [], lost = [], gone = [];
   for (const n of notes) { const k = low(n.name); if (byName.has(k)) twice.push([byName.get(k).file, n.file]); else byName.set(k, n); }
   const byFile = new Map(code.map(c => [low(c.file), c]));
   for (const n of notes) {
     const t = n.text.replace(/^```[\s\S]*?^```/gm, '');
     for (const m of t.replace(/`[^`\n]*`/g, '').matchAll(/!?\[\[([^\]|#\n]*)(?:#[^\]|\n]*)?(?:\|[^\]\n]*)?\]\]/g)) { const w = m[1].trim(); if (!w) continue; const to = byName.get(low(w.split('/').pop().replace(/\.md$/i, ''))) ?? byFile.get(low(w)); if (!to) lost.push([n.name, w]); else if (to != n) n.links.set(to.id, []); }
-    for (const m of t.matchAll(/`([^`\s]+\/[^`\s]+|[^`\s/]+\.\w+)`/g)) { const w = slash(m[1]).replace(/^\.\//, '').replace(/:\d+(-\d+)?$/, ''), c = byFile.get(low(w)); if (c) n.links.set(c.id, []); else if (/\.(m?[jt]sx?|c[jt]s|py|vue|svelte)$/i.test(w) && w.includes('/')) gone.push([n.name, w]); }
+    for (const m of t.matchAll(/`([^`\s]+\/[^`\s]+|[^`\s/]+\.\w+(?:#[\w$.]+)?)`/g)) { const w = slash(m[1]).replace(/^\.\//, '').replace(/(:\d+(-\d+)?|#[\w$.]+)$/, ''), c = byFile.get(low(w)); if (c) n.links.set(c.id, []); else if (/\.(m?[jt]sx?|c[jt]s|py|vue|svelte)$/i.test(w) && w.includes('/')) gone.push([n.name, w]); }
   }
   // A reason in the code can point to a note: // WHY: see [[Note name]]
   for (const c of code) for (const y of c.why) for (const m of y.text.replace(/`[^`]*`/g, '').matchAll(/\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|[^\]]*)?\]\]/g)) { const w = m[1].trim(); if (!w) continue; const to = byName.get(low(w.split('/').pop().replace(/\.md$/i, ''))); if (to) c.links.set(to.id, []); else lost.push([c.name, w]); }
   const back = new Map([...all.keys()].map(k => [k, new Set()])); for (const n of all.values()) for (const k of n.links.keys()) back.get(k)?.add(n.id);
-  return { root, dir, conf, notes, code, all, back, twice, lost, gone };
+  return { root, dir, conf, notes, code, scans, all, back, twice, lost, gone };
 }
+
+// The functions, only read when somebody asks for one: file#name, a name, or the last part of a method such as Shop.save
+function parts(B) { const l = new Map(), from = new Map(); for (const [pre, found] of B.scans) for (const p of calls(found).values()) l.set(pre + p.id, { ...p, id: pre + p.id, file: pre + p.file, uses: new Map([...p.uses].map(([k, v]) => [pre + k, v])) }); for (const p of l.values()) for (const [k, v] of p.uses) if (l.has(k)) from.set(k, [...(from.get(k) ?? []), [p, v]]); return { l, from }; }
+const where = p => p.name ? `${p.file}#${p.name}` : `${p.file} (outside its functions)`;
+function pickPart(B, w) { // nothing when w is the name of a file or a note
+  const [f, name] = w.includes('#') ? [w.slice(0, w.lastIndexOf('#')), w.slice(w.lastIndexOf('#') + 1)] : [null, w], k = low(slash(f ?? w)).replace(/^\.\//, ''), hit = x => low(x.name) == k || low(x.file) == k || low(x.file).endsWith('/' + k) || (low(x.file).replace(/\.\w+$/, '') + '/').endsWith('/' + k + '/') || low(x.file).replace(/\.\w+$/, '') == k; if (!w || (f == null && [...B.all.values()].some(hit))) return;
+  const F = parts(B), l = [...F.l.values()].filter(p => p.name && (f == null || hit({ name: p.file, file: p.file }))), same = g => l.filter(p => g(p.name) == g(name) || g(p.name).endsWith('.' + g(name))); let some = same(x => x); if (!some.length) some = same(low); const exact = some.filter(p => p.name == name); if (exact.length == 1) some = exact;
+  if (some.length == 1) return { F, p: some[0] }; if (some.length) die(`More than one is named "${name}":\n${some.slice(0, 15).map(p => `  ${where(p)} (${p.kind}, line ${p.line})`).join('\n')}${some.length > 15 ? `\n  and ${some.length - 15} more` : ''}`); if (f != null) die(`I found no function "${name}" in "${f}".`);
+}
+const seen = p => ({ file: p.file, name: p.name, kind: p.kind, line: p.line, end: p.end }), reasonsOf = (B, p) => { const w = B.all.get('c:' + p.file).why, up = Math.max(0, ...B.fn.filter(x => x.file == p.file && x.name && x.end < p.line).map(x => x.end)); return w.filter(y => y.line > up && y.line <= p.end); };
 
 function pick(B, w) { // the exact name first, then the end of a path, then a part of a name
   if (!w) die('Which one? Give a name.'); const k = low(slash(w)).replace(/^\.\//, ''), l = [...B.all.values()], n = l.filter(x => low(x.name) == k || low(x.file) == k || low(x.file) == 'brain/' + k); if (n.length) return n[0];
@@ -124,11 +135,20 @@ const DO = {
     out(hits.map(n => ({ ...mini(n), why: n.why && whys(n) })), hits.length ? hits.map(n => [row(n), ...whys(n).map(y => `  WHY, ${reason(y)}`)].join('\n')).join('\n') : `Nothing about "${q}".`);
   },
   show() {
-    const B = load(), n = pick(B, q), to = [...n.links].map(([k, w]) => [B.all.get(k), w]), from = [...B.back.get(n.id)].map(k => B.all.get(k)), by = from.filter(x => x.kind == 'code' && (n.kind == 'code' || !n.links.has(x.id))), notes = from.filter(x => x.kind == 'note' && !n.links.has(x.id)), cut = (l, f) => l.slice(0, 25).map(f).join('\n') + (l.length > 25 ? `\n- and ${l.length - 25} more` : '');
+    const B = load(), one = pickPart(B, q); if (one) {
+      const { F, p } = one; B.fn = [...F.l.values()]; const to = [...p.uses].filter(([k]) => F.l.has(k)).map(([k, v]) => [F.l.get(k), v]), by = F.from.get(p.id) ?? [], why = reasonsOf(B, p), row2 = ([x, v]) => `- ${where(x)} (${v.sure ? 'sure' : 'guess'}), line ${v.line}`, j = ([x, v]) => ({ ...seen(x), link: v.sure ? 'sure' : 'guess', at: v.line }), cut = l => l.slice(0, 40).map(row2).join('\n') + (l.length > 40 ? `\n- and ${l.length - 40} more` : '');
+      return out({ ...seen(p), why, uses: to.map(j), usedBy: by.map(j) }, [`${where(p)} (${p.kind}, lines ${p.line} to ${p.end})`, why.length && `Why:\n${why.map(y => '- ' + reason(y)).join('\n')}`, to.length && `Uses:\n${cut(to)}`, by.length && `Used by:\n${cut(by)}`].filter(Boolean).join('\n\n'));
+    }
+    const n = pick(B, q), to = [...n.links].map(([k, w]) => [B.all.get(k), w]), from = [...B.back.get(n.id)].map(k => B.all.get(k)), by = from.filter(x => x.kind == 'code' && (n.kind == 'code' || !n.links.has(x.id))), notes = from.filter(x => x.kind == 'note' && !n.links.has(x.id)), cut = (l, f) => l.slice(0, 25).map(f).join('\n') + (l.length > 25 ? `\n- and ${l.length - 25} more` : '');
     out({ ...mini(n), text: n.kind == 'note' ? n.text : undefined, has: n.names, why: n.why, links: to.map(([x, w]) => ({ ...mini(x), link: how(n, x), names: w })), usedBy: by.map(x => ({ ...mini(x), link: how(x, n) })), notes: notes.map(mini) }, [n.kind == 'note' ? `brain/${n.file}\n\n${n.text}` : `${n.file}, ${n.lines} lines${n.about ? '\n' + n.about : ''}${n.names.length ? `\nHas: ${n.names.slice(0, 40).join(', ')}` : ''}`, n.why?.length && `Why:\n${cut(n.why, y => '- ' + reason(y))}`, to.length && `Links to:\n${cut(to, ([x, w]) => row(x, how(n, x)) + (w.length ? ` [${w.slice(0, 6).join(', ')}]` : ''))}`, by.length && `${n.kind == 'code' ? 'Used by' : 'Code that points to it'}:\n${cut(by, x => row(x, how(x, n)))}`, notes.length && `Notes about it:\n${cut(notes, x => row(x))}`].filter(Boolean).join('\n\n'));
   },
   impact() {
-    const B = load(), n = pick(B, q); if (n.kind != 'code') die('"impact" needs a code file.'); const far = new Map([[n.id, 0]]), line1 = [n.id]; for (const k of line1) for (const u of B.back.get(k)) if (u.startsWith('c:') && !far.has(u)) { far.set(u, far.get(k) + 1); line1.push(u); }
+    const B = load(), one = pickPart(B, q); if (one) {
+      const { F, p } = one, far = new Map([[p.id, 0]]), l = [p.id], sure = new Set([p.id]); B.fn = [...F.l.values()]; for (const k of l) for (const [x] of F.from.get(k) ?? []) if (!far.has(x.id)) { far.set(x.id, far.get(k) + 1); l.push(x.id); } for (const k of sure) for (const [x, v] of F.from.get(k) ?? []) if (v.sure) sure.add(x.id);
+      const near = F.from.get(p.id) ?? [], more = l.filter(k => far.get(k) > 1).map(k => F.l.get(k)), why = reasonsOf(B, p), files = new Set(['c:' + p.file, ...near.map(([x]) => 'c:' + x.file)]), about = B.notes.filter(n => [...files].some(k => n.links.has(k) || B.all.get(k).links.has(n.id))), how2 = s => s ? 'sure' : 'guess';
+      return out({ ...seen(p), why, direct: near.map(([x, v]) => ({ ...seen(x), link: how2(v.sure), at: v.line })), farther: more.map(x => ({ ...seen(x), link: how2(sure.has(x.id)) })), notes: about.map(mini) }, [`${where(p)} (${p.kind}, line ${p.line}) changes:`, why.length && `Reasons near it:\n${why.map(y => '- ' + reason(y)).join('\n')}`, near.length ? `Uses it directly (${near.length}):\n${near.slice(0, 40).map(([x, v]) => `- ${where(x)} (${how2(v.sure)}), line ${v.line}`).join('\n')}${near.length > 40 ? `\n- and ${near.length - 40} more` : ''}` : `Nothing uses it, as far as I can see. To be safe, also look at: impact ${p.file}`, more.length && `Farther away (${more.length}):\n${more.slice(0, 25).map(x => `- ${where(x)} (${how2(sure.has(x.id))})`).join('\n')}${more.length > 25 ? `\n- and ${more.length - 25} more` : ''}`, about.length && `Notes to read:\n${about.slice(0, 20).map(x => row(x)).join('\n')}`].filter(Boolean).join('\n\n'));
+    }
+    const n = pick(B, q); if (n.kind != 'code') die('"impact" needs a code file or a function.'); const far = new Map([[n.id, 0]]), line1 = [n.id]; for (const k of line1) for (const u of B.back.get(k)) if (u.startsWith('c:') && !far.has(u)) { far.set(u, far.get(k) + 1); line1.push(u); }
     const near = line1.filter(k => far.get(k) == 1), more = line1.filter(k => far.get(k) > 1), about = B.notes.filter(x => [n.id, ...near].some(k => x.links.has(k) || B.all.get(k).links.has(x.id))), names = l => l.map(k => k.slice(2));
     const sure = new Set([n.id]); for (const k of sure) for (const u of B.back.get(k)) if (u.startsWith('c:') && !B.all.get(u).guess) sure.add(u); // reached by imports only
     const mark = k => tag(sure.has(k) ? 'sure' : 'guess'), near1 = k => tag(how(B.all.get(k), n));

@@ -52,6 +52,30 @@ test('WHY: comments are reasons that can be found, and they can point to notes',
   run(d, 'build'); assert.deepEqual(json(d, 'check').older, []); fs.appendFileSync(path.join(d, 'pay.js'), '\n// new'); assert.deepEqual(json(d, 'check').older, [['Bank', ['pay.js']]]); run(d, 'ok', 'Bank'); assert.deepEqual(json(d, 'check').older, []);
   fs.writeFileSync(path.join(d, 'use.js'), '// WHY: [[Other]]'); run(d, 'build'); fs.appendFileSync(path.join(d, 'use.js'), '\n1'); assert.deepEqual(json(d, 'check').older, [['Other', ['use.js']]], 'a new link to an old note is watched too');
 });
+// The links of one function as "file#name", with ? for a guess
+const uses = (d, f) => json(d, 'show', f).uses.map(x => `${x.file}#${x.name}${x.link == 'guess' ? '?' : ''}`).sort();
+test('which function uses which, in JavaScript and TypeScript', () => {
+  const d = make({ 'brain/brain.json': CONF, 'brain/Disk.md': '# Disk\n`db.ts#save`', 'types.ts': 'export interface Row { id: number }',
+    'db.ts': "import type { Row } from './types';\n// WHY: the disk is slow\nexport function save(row: Row): { ok: boolean } {\n  return write(row);\n}\nfunction write(r: Row) { return { ok: true } }\nexport const load = async (id: number) => write({ id }), other = 5;\nclass Base { log() {} }\nexport class Shop<T> extends Base {\n  items = load(1);\n  constructor(readonly a: string) { super(); this.sell(); }\n  async sell(): Promise<void> { save({ id: 1 }); this.log() }\n  [KEY]() { return other }\n  last() { this[KEY]() }\n}\nconst KEY = 'k';\nexport default Shop;",
+    'index.ts': "export * from './db'; export { save as keep } from './db'",
+    'api.ts': "import Big, { keep as put, Shop } from './index'; import * as all from './db'\nconst re = /[`'\"]/g, msg = `save() ${all.load(2)} }`\nexport function create(req) { const s = new Shop('a'); s.sell(); return put(req) }\nexport function shadow(save, { load }) { save(1); load(2) }\nexport const text = (x) => {\n  // put(x)\n  return 'put(x)' + { put: 1 }\n}\ncreate(1)",
+    'old.cjs': "const { save: s } = require('./db'), d = require('./db')\nexports.run = function () { s(1); d.load(1) }", 'Page.vue': '<template><button @click="go">create</button></template>\n<script setup>\nimport { create } from "./api"\nfunction go() { create(1) }\n</script>' });
+  assert.deepEqual(uses(d, 'api.ts#create'), ['db.ts#Shop', 'db.ts#Shop.sell?', 'db.ts#save']); assert.deepEqual(uses(d, 'shadow'), []); assert.deepEqual(uses(d, 'text'), []); assert.deepEqual(uses(d, 'msg'), ['db.ts#load']); assert.deepEqual(uses(d, 'run'), ['db.ts#load', 'db.ts#save']);
+  assert.deepEqual(uses(d, 'Shop.sell'), ['db.ts#Base.log', 'db.ts#save']); assert.deepEqual(uses(d, 'Shop.last'), ['db.ts#KEY', 'db.ts#Shop.[KEY]']); assert.deepEqual(uses(d, 'Shop.[KEY]'), ['db.ts#KEY', 'db.ts#other']); assert.deepEqual(uses(d, 'db.ts#load'), ['db.ts#write']);
+  const i = json(d, 'impact', 'save'); assert.deepEqual([i.file, i.line, i.end, i.why[0].text], ['db.ts', 3, 5, 'the disk is slow']); assert.deepEqual(i.direct.map(x => [x.file, x.name, x.at]).sort(), [['api.ts', 'create', 3], ['db.ts', 'Shop.sell', 12], ['old.cjs', 'run', 2]]); assert.deepEqual(i.notes.map(n => n.name), ['Disk']);
+  assert.match(run(d, 'impact', 'save').out, /db\.ts#save \(function, line 3\) changes:[^]*- api\.ts#create \(sure\), line 3[^]*Farther away[^]*- Page\.vue#go \(sure\)/); assert.match(run(d, 'impact', 'go').out, /- Page\.vue \(outside its functions\) \(sure\)/);
+});
+test('which function uses which, in Python', () => {
+  const d = make({ 'brain/brain.json': CONF, 'app/__init__.py': '', 'app/db.py': '"""save()"""\nLIMIT = 5\ndef save(row,\n         more=LIMIT\n):\n    return write(row)\n\ndef write(r): return r\n\nclass Base:\n    def log(self): pass\n\nclass Shop(Base):\n    size = LIMIT\n    def add(self, x):\n        self.keep(x); save(x); self.log()\n\n    @staticmethod\n    def keep(save): save(1)',
+    'app/a.py': 'from . import db\nfrom .db import save as put, Shop\nimport app.db\ndef go():\n    s = Shop(); s.add(1)\n    return f"{put(1)} write()"  # db.write\ndef two(): db.write(put=1); app.db.save(1)\n@put\ndef three(): pass\ngo()' });
+  assert.deepEqual(uses(d, 'go'), ['app/db.py#Shop', 'app/db.py#Shop.add?', 'app/db.py#save']); assert.deepEqual(uses(d, 'two'), ['app/db.py#save', 'app/db.py#write']); assert.deepEqual(uses(d, 'three'), ['app/db.py#save']);
+  assert.deepEqual(uses(d, 'Shop.add'), ['app/db.py#Base.log', 'app/db.py#Shop.keep', 'app/db.py#save']); assert.deepEqual(uses(d, 'Shop.keep'), []); assert.deepEqual(uses(d, 'db.py#save'), ['app/db.py#LIMIT', 'app/db.py#write']); assert.deepEqual(json(d, 'show', 'db.py#save').end, 6);
+});
+test('functions: plain scripts are guesses, and names that are not clear', () => {
+  const d = make({ 'brain/brain.json': CONF, 'core.js': 'function walk() {}\nfunction same() {}', 'game.js': 'function play() { walk(); }\nplay()', 'b/x.mjs': 'export function same() {}\nexport function core() {}' });
+  assert.match(run(d, 'impact', 'walk').out, /- game\.js#play \(guess\), line 1\n\nFarther away \(1\):\n- game\.js \(outside its functions\) \(guess\)/); const m = run(d, 'impact', 'same'); assert.equal(m.code, 1); assert.match(m.err, /b\/x\.mjs#same/); assert.equal(run(d, 'impact', 'x.mjs#same').code, 0);
+  assert.equal(json(d, 'impact', 'core').file, 'core.js', 'a file comes before a function'); assert.equal(json(d, 'impact', 'core').name, undefined); assert.match(run(d, 'impact', 'x.mjs#nope').err, /no function "nope"/); assert.match(run(d, 'impact', 'nope').err, /Nothing is named/);
+});
 test('any AI agent can use the brain', () => {
   const d = make({ 'a.js': 'export const a = 1', 'AGENTS.md': '# Mine\r\n\r\nKeep this.\r\n' }), md = f => fs.readFileSync(path.join(d, f), 'utf8'); assert.equal(run(d, 'agents').code, 1); assert.ok(!fs.existsSync(path.join(d, 'brain')));
   run(d, 'init'); assert.equal(run(d, 'agents').code, 0); const one = md('AGENTS.md'); assert.ok(one.startsWith('# Mine\r\n\r\nKeep this.\r\n\r\n<!--')); assert.ok(!/[^\r]\n/.test(one)); assert.equal(run(d, 'agents').code, 0); assert.equal(md('AGENTS.md'), one, 'a second run changes nothing');

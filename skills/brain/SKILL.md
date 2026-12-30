@@ -18,6 +18,7 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/brain.mjs" <command>
 | `find <words>` | Search notes and code. Start here. |
 | `show <name>` | Read one note or file with everything it connects to |
 | `impact <file>` | See what may break before you change a file |
+| `impact <function>` | See which functions use one function, class or method, with line numbers. Use `file#function` when two files have the same name. `show <function>` also lists what it uses |
 | `path <a> <b>` | See how two things are connected |
 | `check` | List broken links, and notes older than their code. Exit code 2 means there is something to fix |
 | `ok <note>` | Mark a note as still right after its code changed |
@@ -25,7 +26,7 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/brain.mjs" <command>
 | `init` | Make a brain in a project that has none |
 | `agents` | Let other AI agents (Codex, Cursor and more) use this brain. It adds `brain/tool` and a part in `AGENTS.md`; `agents gemini` uses `GEMINI.md`. Only when the user asks |
 
-Connections between code files have a label. `(sure)` means there is an import. `(guess)` means the files only share a name: open the file and check before you rely on it. A file farther away is `(sure)` only when imports lead all the way to it.
+Connections between code files have a label. `(sure)` means there is an import. `(guess)` means the files only share a name: open the file and check before you rely on it. A file farther away is `(sure)` only when imports lead all the way to it. For functions, a guess can also be a method with the same name on a thing that the tool does not know. An empty answer is not proof that nothing uses it.
 
 A code comment that starts with `WHY:` is a reason. `find` searches reasons, and `show` and `impact` list them. `[[Note name]]` inside one connects the file to that note. Read the reasons of a file before you change what they explain.
 
@@ -34,7 +35,7 @@ Add `--json` for data, or `--root <folder>` for another project.
 ## Before larger work
 
 1. `find` the topic, then `show` the best one or two results. Follow links only as far as the task needs.
-2. `impact` each shared file you plan to change, and read the notes it lists.
+2. `impact` each shared function or file you plan to change, and read the notes it lists.
 3. Notes can be wrong. If a note and the code disagree, trust the code and fix the note.
 
 Skip this for small edits and simple questions.

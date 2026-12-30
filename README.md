@@ -2,7 +2,7 @@
 
 **Your AI agent forgets your project after every session. Give it a brain.**
 
-Sandesk Brain remembers your rules, features and decisions, and knows which code file uses which. Your agent looks things up before it changes your code, and it can warn you about what may break.
+Sandesk Brain remembers your rules, features and decisions, and knows which files and functions use each other. Your agent looks things up before it changes your code, and it can warn you about what may break.
 
 ![The graph of a small coffee shop project. The Payments note is open, and lines go to the notes and the code file it connects to.](docs/graph.png)
 
@@ -75,12 +75,23 @@ Notes to read:
 - Payments (note, Features): The bank can send the same payment twice, so we check the number first.
 ```
 
+It can ask about one function too:
+
+```text
+> impact isPaidBefore
+
+Uses it directly (2):
+- src/orders.js#finishOrder (sure), line 31
+- src/payments.js#pay (sure), line 12
+```
+
 Now it knows why the strange check is there, and which pages to test after the change.
 
 ## What you can say to your agent
 
 - "What does the brain say about payments?"
 - "What may break if I change this file?"
+- "Which functions use this one?"
 - "Remember that we only use one bank, and why."
 - "Check the brain and fix old notes."
 - "Build the graph." Then open `brain/graph.html` in your browser and click around.
@@ -88,7 +99,7 @@ Now it knows why the strange check is there, and which pages to test after the c
 ## How it works
 
 1. **Notes** hold what the code cannot say: rules, features, decisions and why. They are normal Markdown files with `[[links]]`, so Obsidian can open them too.
-2. **The code map** shows which file uses which. It is read from your real files each time, so it does not get old.
+2. **The code map** shows which file uses which, and which function uses which. It is read from your real files each time, so it does not get old.
 3. **Old notes get noticed.** When a note names a file in backticks, such as `src/pay.js`, the two are connected. If the file changes later, `check` says that the note must be read again.
 
 ### Reasons in the code
@@ -111,6 +122,7 @@ Your agent runs these for you. You can also run them yourself.
 | `find <words>` | Notes, code files and reasons about a topic |
 | `show <name>` | One note or file, and everything it connects to |
 | `impact <file>` | What may break when this file changes, and which notes to read |
+| `impact <function>` | Which functions use this one. If two files have it, write `impact file#function` |
 | `path <a> <b>` | How two things are connected |
 | `check` | Broken links, lonely notes, and notes that are older than their code |
 | `ok <note>` | The note is still right after its code changed |
@@ -153,6 +165,7 @@ brain/
 
 - The code map reads JavaScript, TypeScript, Vue, Svelte and Python. Other languages can still have notes.
 - `(sure)` means one file imports the other. `(guess)` means they are old scripts without imports that only share a name, so look at the file first. In the graph, guesses are dashed lines.
+- For functions, `(guess)` also means that something has a method with that name, but the tool cannot tell what the thing is. Functions inside another function count as part of the outer one.
 - It reads imports with simple patterns, not a full compiler. It can miss a connection that is only made while the program runs.
 - The first run on a big project can take some seconds, because it reads every code file.
 - The graph shows the 400 most connected code files. The commands use all of them.

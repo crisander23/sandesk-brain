@@ -34,9 +34,10 @@ function aliases(root) { // paths such as "@/*" from tsconfig.json or jsconfig.j
   return [];
 }
 
+// binds: a name in this file that comes from another file. pass: a name that this file only hands on. open and stars: "import *" and "export *".
 export function scan(root, ignore = []) {
   const files = list(root).filter(f => !ignore.some(i => f == i || f.startsWith(i.replace(/\/?$/, '/')))).sort(), code = new Map(), has = new Set(files), alias = aliases(root), plain = [];
-  for (const f of files) { let t; try { const p = path.join(root, f), s = fs.lstatSync(p); if (!s.isFile() || s.size > MAX) continue; t = fs.readFileSync(p, 'utf8').replaceAll('\r', ''); } catch { continue; } code.set(f, { file: f, about: about(t, f.endsWith('.py')), names: [], uses: new Map(), guess: false, why: reasons(t, f.endsWith('.py')), text: t, lines: t.split('\n').length }); }
+  for (const f of files) { let t; try { const p = path.join(root, f), s = fs.lstatSync(p); if (!s.isFile() || s.size > MAX) continue; t = fs.readFileSync(p, 'utf8').replaceAll('\r', ''); } catch { continue; } code.set(f, { file: f, about: about(t, f.endsWith('.py')), names: [], uses: new Map(), binds: [], pass: [], open: [], stars: [], guess: false, why: reasons(t, f.endsWith('.py')), text: t, lines: t.split('\n').length }); }
   const link = (a, b, why) => { if (b && b != a && code.has(b)) { const u = code.get(a).uses; u.set(b, [...new Set([...(u.get(b) ?? []), ...why])]); } };
   const js = (from, spec) => { const go = p => { p = path.posix.normalize(p); const no = p.replace(/\.[cm]?js(x?)$/, ''); return EXT.map(e => p + e).find(x => has.has(x)) ?? (no != p ? EXT.map(e => no + e).find(x => has.has(x)) : undefined); }; if (spec.startsWith('.')) return go(path.posix.join(path.posix.dirname(from), spec)); for (const [k, v] of alias) if (spec.startsWith(k)) { const r = go(v + spec.slice(k.length)); if (r) return r; } };
   const py = (from, dots, mod) => { const parts = mod ? mod.split('.') : [], at = p => [p + '.py', p + '/__init__.py'].find(x => has.has(x)); if (dots) { let d = path.posix.dirname(from); for (let i = 1; i < dots; i++) d = path.posix.dirname(d); return at(path.posix.join(d, ...parts)); } let d = path.posix.dirname(from); for (;;) { const r = at(path.posix.join(d, ...parts)); if (r) return r; if (d == '.') return; d = path.posix.dirname(d); } };
@@ -44,12 +45,17 @@ export function scan(root, ignore = []) {
   for (const c of code.values()) {
     if (c.file.endsWith('.py')) {
       c.names = [...c.text.matchAll(/^(?:async\s+)?(?:def|class)\s+(\w+)/gm)].map(m => m[1]);
-      for (const m of c.text.matchAll(/^[ \t]*from[ \t]+(\.*)([\w.]*)[ \t]+import[ \t]+(\([^)]*\)|[^\n#]+)/gm)) { const names = m[3].replace(/#[^\n]*/g, '').replace(/[()]/g, '').split(',').map(s => s.trim().split(/\s+/)[0]).filter(Boolean), base = py(c.file, m[1].length, m[2]); for (const n of names) { const sub = n != '*' && py(c.file, m[1].length, [m[2], n].filter(Boolean).join('.')); link(c.file, sub || base, [n]); } }
-      for (const m of c.text.matchAll(/^[ \t]*import[ \t]+([^\n#]+)/gm)) for (const s of m[1].split(',')) { const n = s.trim().split(/\s+/)[0]; if (/^[\w.]+$/.test(n)) link(c.file, py(c.file, 0, n), [n]); }
+      for (const m of c.text.matchAll(/^[ \t]*from[ \t]+(\.*)([\w.]*)[ \t]+import[ \t]+(\([^)]*\)|[^\n#]+)/gm)) { const names = m[3].replace(/#[^\n]*/g, '').replace(/[()]/g, '').split(',').map(s => s.trim().split(/\s+/)).filter(s => s[0]), base = py(c.file, m[1].length, m[2]); for (const [n, , as = n] of names) { const sub = n != '*' && py(c.file, m[1].length, [m[2], n].filter(Boolean).join('.')); link(c.file, sub || base, [n]); if (sub) c.binds.push({ as, file: sub, kind: 'all' }); else if (base && n == '*') { c.open.push(base); c.stars.push(base); } else if (base) c.binds.push({ as, file: base, name: n }); } }
+      for (const m of c.text.matchAll(/^[ \t]*import[ \t]+([^\n#]+)/gm)) for (const s of m[1].split(',')) { const [n, , as = n] = s.trim().split(/\s+/), to = /^[\w.]+$/.test(n) && py(c.file, 0, n); if (to) { link(c.file, to, [n]); c.binds.push({ as, file: to, kind: 'all' }); } }
       continue;
     }
     const t = bare(c.text); c.names = [...t.matchAll(/^[ \t]*(?:export\s+)?(?:default\s+)?(?:async\s+)?(?:function\*?|class|const|let|var|interface|type|enum)\s+([A-Za-z_$][\w$]*)/gm)].filter(m => !/^[ \t]/.test(m[0])).map(m => m[1]); let mod = false;
-    for (const m of t.matchAll(/\b(?:import|export)\s+(?:type\s+)?([\w$*{][^'"`;]*?)\s*from\s*['"]([^'"\n]+)['"]|\bimport\s*['"]([^'"\n]+)['"]|\b(?:import|require)\s*\(\s*['"]([^'"\n]+)['"]\s*\)/g)) { mod = true; link(c.file, js(c.file, m[2] ?? m[3] ?? m[4]), (m[1] ?? '').replace(/[{}]/g, ',').split(',').map(s => s.trim().replace(/^type\s+/, '').split(/\s+as\s+/)[0]).filter(s => /^[\w$]+$/.test(s))); }
+    for (const m of t.matchAll(/\b(?:import|export)\s+(?:type\s+)?([\w$*{][^'"`;]*?)\s*from\s*['"]([^'"\n]+)['"]|\bimport\s*['"]([^'"\n]+)['"]|\b(?:import|require)\s*\(\s*['"]([^'"\n]+)['"]\s*\)/g)) {
+      mod = true; const to = js(c.file, m[2] ?? m[3] ?? m[4]), out = m[0].startsWith('export'), pairs = [...(m[1]?.match(/\{([^}]*)\}/)?.[1] ?? '').split(',')].map(s => s.trim().replace(/^type\s+/, '').split(/\s+as\s+/)).filter(s => /^[\w$]+$/.test(s[0]));
+      if (to && m[1]) { for (const [name, as = name] of pairs) c[out ? 'pass' : 'binds'].push({ as, file: to, name }); const all = m[1].match(/\*(?:\s*as\s+([\w$]+))?/), one = m[1].match(/^[\w$]+/); if (out && all && !all[1]) c.stars.push(to); if (!out && all?.[1]) c.binds.push({ as: all[1], file: to, kind: 'all' }); if (!out && one) c.binds.push({ as: one[0], file: to, name: 'default' }); }
+      link(c.file, to, (m[1] ?? '').replace(/[{}]/g, ',').split(',').map(s => s.trim().replace(/^type\s+/, '').split(/\s+as\s+/)[0]).filter(s => /^[\w$]+$/.test(s)));
+    }
+    for (const m of t.matchAll(/(?:\b(?:const|let|var)\s+|,\s*)(\{[^}]*\}|[\w$]+)\s*=\s*(?:await\s+)?(?:require|import)\s*\(\s*['"]([^'"\n]+)['"]\s*\)(?:\.([\w$]+))?/g)) { const file = js(c.file, m[2]); if (!file) continue; if (m[1][0] != '{') c.binds.push(m[3] ? { as: m[1], file, name: m[3] } : { as: m[1], file, kind: 'load' }); else for (const s of m[1].slice(1, -1).split(',')) { const x = s.match(/^\s*([\w$]+)\s*(?::\s*([\w$]+))?/); if (x) c.binds.push({ as: x[2] ?? x[1], file, name: x[1] }); } }
     if (!mod && !/^\s*export\s|\bmodule\.exports\b/m.test(t)) plain.push([c, t]);
   }
   // Plain scripts have no imports: they share names. Short names are left out, because they are often local.
