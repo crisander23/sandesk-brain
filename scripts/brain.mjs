@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 // Sandesk Brain: linked notes and a map of the code, for agents. Run "brain.mjs help".
+// MIT License, Copyright (c) 2026 crisander23. Full text: https://github.com/crisander23/sandesk-brain/blob/main/LICENSE
 import fs from 'node:fs'; import path from 'node:path'; import { createHash } from 'node:crypto'; import { fileURLToPath } from 'node:url';
 import { scan, slash } from './scan.mjs';
 

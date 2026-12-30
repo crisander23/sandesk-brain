@@ -95,3 +95,7 @@ Start a comment with `WHY:` to keep a reason next to the code it explains:
 ```
 node --test
 ```
+
+## License
+
+[MIT](LICENSE). Free to use, change and share, also in products you sell. Keep the copyright and license text with it.

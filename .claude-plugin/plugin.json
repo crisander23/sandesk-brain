@@ -1,6 +1,7 @@
 {
   "name": "sandesk-brain",
-  "version": "0.3.0",
+  "version": "0.3.1",
+  "license": "MIT",
   "description": "A project brain for agents: linked notes, a map of which code file uses which, and a graph you can click.",
   "author": { "name": "crisander23", "url": "https://github.com/crisander23" },
   "homepage": "https://github.com/crisander23/sandesk-brain",
