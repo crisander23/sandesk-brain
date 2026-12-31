@@ -92,12 +92,12 @@ Now it knows why the strange check is there, and which pages to test after the c
 
 ## Two ways to look at your brain
 
-Open `brain/graph.html` and switch at the top left. It remembers your choice.
+Open `brain/graph.html` and switch at the top left. It remembers your choice. In the sidebar you can search (press `/`), open a group to see its notes, or hide it with the eye.
 
-- **Neurons:** every note and file is a dot, and lines show the connections.
-- **Office:** every folder of notes is a room, every note is a desk with an agent, and every code file is a cabinet. More papers or a taller cabinet means more connections. A red **!** means the note is older than its code.
+- **Neurons:** a night view. Every note is a cell, every code file is a ring, and small lights travel along the connections.
+- **Office:** a day view. Every folder of notes is a room, every note is a desk with an agent, and every code file is a cabinet. More papers or a taller cabinet means more connections. A red **!** means the note is older than its code.
 
-![The office view of a small coffee shop project. Rooms for Start, Rules, Features, Decisions and Lessons have a desk for each note, and two file rooms have cabinets.](docs/office.png)
+![The office view of a small coffee shop project. Rooms for Start, Rules, Features, Decisions and Lessons have a desk for each note, two file rooms have cabinets, and trees stand around the office.](docs/office.png)
 
 Click a desk to read its note and see what it connects to.
 
